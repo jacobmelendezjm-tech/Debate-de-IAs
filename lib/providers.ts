@@ -45,6 +45,23 @@ async function chatOpenAICompatible(
   return (data.choices?.[0]?.message?.content ?? "").trim()
 }
 
+/**
+ * DeepSeek: si hay DEEPSEEK_API_KEY (p. ej. en Vercel, donde no hay Ollama)
+ * usa la API oficial; si no, el modelo local de Ollama.
+ */
+export function chatDeepSeek(messages: ChatMessage[]) {
+  if (process.env.DEEPSEEK_API_KEY) {
+    return chatOpenAICompatible(
+      "https://api.deepseek.com/chat/completions",
+      process.env.DEEPSEEK_API_KEY,
+      process.env.DEEPSEEK_MODEL ?? "deepseek-chat",
+      messages,
+      "DeepSeek"
+    ).then(stripThinking)
+  }
+  return chatOllama(messages)
+}
+
 export function chatOpenAI(messages: ChatMessage[]) {
   return chatOpenAICompatible(
     "https://api.openai.com/v1/chat/completions",

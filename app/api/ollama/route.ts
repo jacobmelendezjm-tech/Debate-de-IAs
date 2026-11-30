@@ -1,3 +1,3 @@
-import { chatOllama, makeChatHandler } from "@/lib/providers"
+import { chatDeepSeek, makeChatHandler } from "@/lib/providers"
 
-export const POST = makeChatHandler(chatOllama)
+export const POST = makeChatHandler(chatDeepSeek)
