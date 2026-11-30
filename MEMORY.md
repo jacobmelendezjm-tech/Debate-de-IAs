@@ -17,7 +17,7 @@ Se construyó en estos pasos (prompts):
 | 3 | ¿En qué puerto responde Ollama? | **11434** |
 | 4 | Endpoints por separado, crear el de Ollama y conectarlo al input | `app/api/ollama`, `app/api/openai` y `app/api/mistral` |
 | 5 | Conectar ambos modelos en la misma card para que debatan según su personalidad: 5 respuestas cada uno, la 5.ª como opinión final o epílogo | El bucle de `startDebate` en `debate-card.tsx` |
-| Extra | Fondo animado: primero `shader-metal`, sustituido después por `phosphor-30` y teñido de mandarina | `components/ui/phosphor-30.tsx` |
+| Extra | Fondo animado: primero `shader-metal`, sustituido después por `phosphor-30`. Se probó un tinte mandarina y luego se quitó | `components/ui/phosphor-30.tsx` |
 
 ## 2. Estructura de archivos
 
@@ -32,7 +32,7 @@ app/
     mistral/route.ts       → POST: Mistral
 components/
   debate/debate-card.tsx   → componente cliente: UI y orquestación del debate
-  ui/phosphor-30.tsx       → fondo animado WebGL2 (shader), teñido de mandarina
+  ui/phosphor-30.tsx       → fondo animado WebGL2 (shader), con sus colores originales
   ui/button.tsx            → botón de shadcn de la plantilla (no se usa)
 lib/
   personas.ts              → personalidades, colores, MAX_TURNS e instrucción por turno
@@ -92,8 +92,10 @@ Las keys se leen solo en el servidor (`process.env`) y nunca llegan al navegador
 - **Las respuestas son cortas a propósito.** Se piden 2–4 frases por turno y como máximo 6 para el veredicto. Así el debate dura poco más de un minuto y cabe bien en la card.
 - **Las primeras API keys daban 401** porque se copiaron de una imagen y se confundieron letras. El usuario las volvió a escribir a mano en `.env.local` y funcionaron.
 - **Componentes pegados.** En los dos componentes (`shader-metal` y `phosphor-30`), algunas cadenas con `\n` llegaron partidas en dos líneas y se corrigieron. `shader-metal` se eliminó al sustituirlo por `phosphor-30`.
-- **Tinte mandarina del fondo.** El shader original pinta en negro con colores. Al final del fragment shader se toma el brillo del patrón y se pinta con mandarina (`#f8922f`): una base al 32 %, el patrón y reflejos melocotón. El contenedor usa `#4f2e0f` mientras carga.
-- **Paleta neumórfica mandarina.** Se usa el fondo `#f8922f`, una sombra oscura `#c76a17` y una sombra clara `#ffba57`. Los colores de las personas (granate, azul marino y violeta) se oscurecieron para que se lean sobre el naranja.
+- **Colores: se probó el mandarina y se quitó.** Durante un tiempo, el fondo animado y la card estuvieron teñidos de mandarina (`#f8922f`). El usuario pidió quitarlo, así que todo volvió a lo original:
+  - El shader usa sus colores originales sobre negro.
+  - La card usa el neumorfismo gris: fondo `#e0e5ec`, sombra oscura `#a3b1c6` y sombra clara `#ffffff`.
+  - Las personas usan sus colores de siempre: rojo `#e2574c`, azul `#3b82f6` y ámbar `#f59e0b`.
 - **Capas.** El fondo es `position: fixed`, y la card tiene `position: relative; z-index: 1`, así que queda por encima.
 
 ## 6. Verificado

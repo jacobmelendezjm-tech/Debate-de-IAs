@@ -129,11 +129,10 @@
 }
 /* ───────── Neumorphism ───────── */
 .neu-page {
-  /* Mandarina */
-  --neu-bg: #f8922f;
-  --neu-dark: #c76a17;
-  --neu-light: #ffba57;
-  --neu-text: #3b1f06;
+  --neu-bg: #e0e5ec;
+  --neu-dark: #a3b1c6;
+  --neu-light: #ffffff;
+  --neu-text: #3d4852;
   width: 100vw;
   height: 100vh;
   display: flex;
@@ -179,7 +178,7 @@
 }
 .neu-bubble.left { align-self: flex-start; border-top-left-radius: 6px; }
 .neu-bubble.right { align-self: flex-end; border-top-right-radius: 6px; }
-.neu-bubble.center { align-self: center; max-width: 92%; border: 2px solid #fff3; }
+.neu-bubble.center { align-self: center; max-width: 92%; border: 2px solid #f59e0b55; }
 .neu-bubble.error { color: #b91c1c; }
 .neu-bubble p { white-space: pre-wrap; }
 .neu-bubble-head { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; font-weight: 700; margin-bottom: 6px; }
@@ -195,7 +194,7 @@
   border-radius: 18px; background: var(--neu-bg);
   box-shadow: inset 6px 6px 12px var(--neu-dark), inset -6px -6px 12px var(--neu-light);
 }
-.neu-input::placeholder { color: #8a4f17; }
+.neu-input::placeholder { color: #8a97a8; }
 .neu-input:disabled { opacity: 0.6; }
 .neu-button {
   border: none; padding: 0 28px; border-radius: 18px; font-weight: 700; color: var(--neu-text);

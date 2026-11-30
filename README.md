@@ -89,8 +89,8 @@ curl -X POST http://localhost:3000/api/mistral -H "Content-Type: application/jso
 - **Personalidades, nombres y colores:** [`lib/personas.ts`](lib/personas.ts)
 - **Número de turnos:** `MAX_TURNS` en [`lib/personas.ts`](lib/personas.ts)
 - **Modelos:** las variables `*_MODEL` en `.env.local`
-- **Colores neumórficos (mandarina):** las variables `--neu-*` en [`app/globals.css`](app/globals.css)
-- **Color del fondo animado:** el bloque "Tinte mandarina" en [`components/ui/phosphor-30.tsx`](components/ui/phosphor-30.tsx)
+- **Colores neumórficos:** las variables `--neu-*` en [`app/globals.css`](app/globals.css)
+- **Fondo animado:** el shader de [`components/ui/phosphor-30.tsx`](components/ui/phosphor-30.tsx)
 
 Para entender cómo está construido el código, lee [`MEMORY.md`](MEMORY.md).
 

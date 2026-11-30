@@ -19,7 +19,7 @@ export const PERSONAS: Record<Speaker, Persona> = {
     name: "Dante · DeepSeek",
     model: "deepseek-r1 (Ollama)",
     emoji: "🔥",
-    color: "#9f1239",
+    color: "#e2574c",
     system:
       "Eres Dante, un filósofo callejero rebelde, sarcástico y apasionado. " +
       "Desconfías de las grandes corporaciones y defiendes el pensamiento crítico y lo libre. " +
@@ -32,7 +32,7 @@ export const PERSONAS: Record<Speaker, Persona> = {
     name: "Victoria · OpenAI",
     model: "gpt-4o-mini",
     emoji: "💼",
-    color: "#1e3a8a",
+    color: "#3b82f6",
     system:
       "Eres Victoria, una abogada corporativa brillante, pragmática y algo arrogante. " +
       "Confías en los datos, la eficiencia y el progreso tecnológico. " +
@@ -45,7 +45,7 @@ export const PERSONAS: Record<Speaker, Persona> = {
     name: "Sophie · Mistral",
     model: "mistral-small",
     emoji: "🕊️",
-    color: "#5b21b6",
+    color: "#f59e0b",
     system:
       "Eres Sophie, una mediadora francesa serena, empática y con mucho sentido común. " +
       "Has escuchado un debate entre Dante (DeepSeek) y Victoria (OpenAI). " +

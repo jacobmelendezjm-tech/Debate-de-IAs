@@ -36,15 +36,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord)
     }
     o = tanh(o / 5e3);
 
-    // Tinte mandarina: usamos el brillo del patrón original y lo pintamos
-    // de naranja, con una base mandarina oscura y reflejos claros en lo más brillante.
-    float lum = clamp(max(o.r, max(o.g, o.b)), 0.0, 1.0);
-    vec3 mandarina = vec3(0.973, 0.573, 0.184);   // #f8922f
-    vec3 base      = mandarina * 0.32;
-    vec3 col = base + mandarina * pow(lum, 0.7) * 1.3
-             + vec3(1.0, 0.86, 0.62) * pow(lum, 2.5) * 0.65;
-
-    fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+    fragColor = vec4(o.rgb, 1.0);
 }
 
 void main(){
@@ -286,7 +278,7 @@ export default function Component() {
         inset: 0,
         width: "100vw",
         height: "100dvh",
-        background: "#4f2e0f",
+        background: "black",
         overflow: "hidden",
       }}
     >
