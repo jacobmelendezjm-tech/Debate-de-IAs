@@ -14,7 +14,7 @@ export function GET() {
 
 /**
  * POST /api/debate
- * Cuerpo: { "pregunta": string, "perfiles": { "openai": id, "mistral": id } }
+ * Cuerpo: { "pregunta": string, "perfiles": { "openai": id, "mistral": id }, "moderacion"?: "servidor" | "navegador" }
  */
 export async function POST(request: Request) {
   let body: unknown
@@ -45,7 +45,7 @@ export async function POST(request: Request) {
 
   const { config } = validation
   console.log(
-    `[debate] nueva petición · openai=${config.perfiles.openai.id} · mistral=${config.perfiles.mistral.id} · "${config.pregunta}"`
+    `[debate] nueva petición · openai=${config.perfiles.openai.id} · mistral=${config.perfiles.mistral.id} · moderación=${config.moderacion} · "${config.pregunta}"`
   )
 
   const turns: DebateTurn[] = []

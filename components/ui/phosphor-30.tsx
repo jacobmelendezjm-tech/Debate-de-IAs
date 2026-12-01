@@ -36,7 +36,17 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord)
     }
     o = tanh(o / 5e3);
 
-    fragColor = vec4(o.rgb, 1.0);
+    // Paleta: Black #05080B → Slate #0E1A24 → Cyan #00B4F0 → White #FFFFFF
+    float l = clamp(pow(dot(o.rgb, vec3(0.3333)) * 2.2, 0.85), 0.0, 1.0);
+    vec3 black = vec3(0.020, 0.031, 0.043);
+    vec3 slate = vec3(0.055, 0.102, 0.141);
+    vec3 cyan  = vec3(0.0,   0.706, 0.941);
+    vec3 white = vec3(1.0);
+    vec3 col = l < 0.35 ? mix(black, slate, l / 0.35)
+             : l < 0.8  ? mix(slate, cyan, (l - 0.35) / 0.45)
+             :            mix(cyan, white, (l - 0.8) / 0.2);
+
+    fragColor = vec4(col, 1.0);
 }
 
 void main(){

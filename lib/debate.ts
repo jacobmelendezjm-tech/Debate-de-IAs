@@ -4,6 +4,7 @@
 import {
   DEBATERS,
   MAX_QUESTION_LENGTH,
+  MODERACIONES,
   PROFILE_IDS,
   ROUNDS,
   findProfile,
@@ -11,8 +12,10 @@ import {
   type DebateResponse,
   type DebateTurn,
   type Debater,
+  type Moderacion,
   type Profile,
 } from "./profiles"
+import { moderatorMessages, transcript } from "./moderation"
 import {
   MISTRAL_MODEL,
   OLLAMA_MODEL,
@@ -23,7 +26,11 @@ import {
   moderateWithOllama,
 } from "./providers"
 
-export type DebateConfig = { pregunta: string; perfiles: Record<Debater, Profile> }
+export type DebateConfig = {
+  pregunta: string
+  perfiles: Record<Debater, Profile>
+  moderacion: Moderacion
+}
 
 export type Validation = { ok: true; config: DebateConfig } | { ok: false; detalles: string[] }
 
@@ -52,7 +59,15 @@ export function validateConfig(body: unknown): Validation {
     else resolved[who] = profile
   }
 
-  return detalles.length ? { ok: false, detalles } : { ok: true, config: { pregunta, perfiles: resolved } }
+  const moderacion = (b.moderacion ?? "servidor") as Moderacion
+  if (!MODERACIONES.includes(moderacion))
+    detalles.push(
+      `Modo de moderación desconocido: ${JSON.stringify(b.moderacion)}. Valores válidos: ${MODERACIONES.join(", ")}.`
+    )
+
+  return detalles.length
+    ? { ok: false, detalles }
+    : { ok: true, config: { pregunta, perfiles: resolved, moderacion } }
 }
 
 function rivalOf(who: Debater): Debater {
@@ -67,10 +82,6 @@ function systemPrompt(who: Debater, profile: Profile) {
     "Responde SIEMPRE en español, en 2 a 4 frases, sin listas, sin encabezados " +
     "y sin escribir tu nombre al principio."
   )
-}
-
-function transcript(turns: DebateTurn[]) {
-  return turns.map((t) => `${DEBATERS[t.quien].nombre}: ${t.texto}`).join("\n\n")
 }
 
 function turnInstruction(round: number, who: Debater) {
@@ -96,24 +107,6 @@ function debaterMessages(cfg: DebateConfig, who: Debater, round: number, turns: 
   return messages
 }
 
-function moderatorMessages(cfg: DebateConfig, turns: DebateTurn[]): ChatMessage[] {
-  return [
-    {
-      role: "system",
-      content:
-        "Eres la moderadora de un debate entre OpenAI y Mistral. Eres neutral y precisa. " +
-        "Analiza SOLO lo que se ha dicho en las intervenciones y devuelve un JSON con: " +
-        '"acuerdos" (lista de 1 a 3 puntos en los que ambos coinciden), ' +
-        '"desacuerdos" (lista de 1 a 3 puntos en los que discrepan, indicando la postura de cada uno) y ' +
-        '"cuestion_abierta" (una pregunta que el debate deja sin resolver). Escribe en español.',
-    },
-    {
-      role: "user",
-      content: `Pregunta del debate: "${cfg.pregunta}"\n\nIntervenciones:\n${transcript(turns)}`,
-    },
-  ]
-}
-
 /**
  * Ejecuta el debate completo. Si falla un proveedor lanza ProviderError;
  * `turns` (pasado por referencia) conserva los turnos completados hasta ese momento.
@@ -123,7 +116,9 @@ export async function runDebate(cfg: DebateConfig, turns: DebateTurn[] = []): Pr
   const call = { openai: chatOpenAI, mistral: chatMistral }
   const model = { openai: OPENAI_MODEL(), mistral: MISTRAL_MODEL() }
 
-  await checkOllama()
+  const inServer = cfg.moderacion === "servidor"
+  // En modo "navegador" el servidor no usa Ollama: la comprobación la hace el propio navegador.
+  if (inServer) await checkOllama()
 
   for (let round = 1; round <= ROUNDS; round++) {
     for (const who of ["openai", "mistral"] as Debater[]) {
@@ -136,7 +131,9 @@ export async function runDebate(cfg: DebateConfig, turns: DebateTurn[] = []): Pr
     }
   }
 
-  const synthesis = await moderateWithOllama(moderatorMessages(cfg, turns))
+  const messages = moderatorMessages(cfg.pregunta, turns)
+  const synthesis = inServer ? await moderateWithOllama(messages) : null
+  if (!inServer) console.log("[debate] moderación delegada al navegador (Ollama local del usuario)")
 
   return {
     pregunta: cfg.pregunta,
@@ -144,8 +141,10 @@ export async function runDebate(cfg: DebateConfig, turns: DebateTurn[] = []): Pr
       openai: { id: cfg.perfiles.openai.id, nombre: cfg.perfiles.openai.nombre },
       mistral: { id: cfg.perfiles.mistral.id, nombre: cfg.perfiles.mistral.nombre },
     },
+    moderacion: cfg.moderacion,
     turnos: turns,
-    moderadora: { quien: "deepseek", modelo: OLLAMA_MODEL(), ...synthesis },
+    moderadora: synthesis && { quien: "deepseek", modelo: OLLAMA_MODEL(), ...synthesis },
+    ...(inServer ? {} : { moderadora_pendiente: { messages } }),
     duracion_ms: Date.now() - started,
   }
 }

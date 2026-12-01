@@ -66,11 +66,11 @@ export function findProfile(id: unknown): Profile | undefined {
 }
 
 export const DEBATERS: Record<Debater, { nombre: string; color: string; emoji: string }> = {
-  openai: { nombre: "OpenAI", color: "#3b82f6", emoji: "💼" },
-  mistral: { nombre: "Mistral", color: "#e2574c", emoji: "🔥" },
+  openai: { nombre: "OpenAI", color: "#00b4f0", emoji: "💼" },
+  mistral: { nombre: "Mistral", color: "#ffffff", emoji: "🔥" },
 }
 
-export const MODERATOR = { nombre: "DeepSeek (moderadora)", color: "#f59e0b", emoji: "🕊️" }
+export const MODERATOR = { nombre: "DeepSeek (moderadora)", color: "#7fd9f7", emoji: "🕊️" }
 
 /** Rondas del debate: en cada una habla primero OpenAI y después Mistral. */
 export const ROUNDS = 3
@@ -94,11 +94,24 @@ export type ModeratorSynthesis = {
   cuestion_abierta: string
 }
 
+/**
+ * Dónde se ejecuta la moderadora:
+ * - "servidor": el endpoint llama a Ollama (OLLAMA_URL) y devuelve la síntesis. Es el modo por defecto.
+ * - "navegador": el endpoint devuelve los turnos y los mensajes para la moderadora, y es el
+ *   navegador quien llama a su Ollama local (lib/stream-reply.ts). Sirve para usar Ollama desde Vercel.
+ */
+export type Moderacion = "servidor" | "navegador"
+export const MODERACIONES: Moderacion[] = ["servidor", "navegador"]
+
 export type DebateResponse = {
   pregunta: string
   perfiles: Record<Debater, { id: string; nombre: string }>
+  moderacion: Moderacion
   turnos: DebateTurn[]
-  moderadora: ModeratorSynthesis
+  /** null en modo "navegador": la síntesis la genera el navegador. */
+  moderadora: ModeratorSynthesis | null
+  /** Solo en modo "navegador": mensajes listos para enviar a Ollama. */
+  moderadora_pendiente?: { messages: ChatMessage[] }
   duracion_ms: number
 }
 

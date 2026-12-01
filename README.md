@@ -4,7 +4,7 @@ Escribes una pregunta y eliges una personalidad para cada participante. **OpenAI
 
 Todo el debate lo coordina el servidor desde un único endpoint: `POST /api/debate`.
 
-**Producción:** https://debate-ia-pi.vercel.app. Para que la moderadora responda desde Vercel hace falta el túnel a Ollama (ver [Despliegue en Vercel](#despliegue-en-vercel)).
+**Producción:** https://debate-ia-pi.vercel.app. Desde la web, la moderadora corre en **tu navegador**, que llama a tu Ollama local. Para que funcione, configura `OLLAMA_ORIGINS` (ver [Ollama con la app de Vercel](#ollama-con-la-app-de-vercel)).
 
 | Participante | Modelo | Rol |
 | --- | --- | --- |
@@ -38,10 +38,14 @@ Devuelve el catálogo de perfiles válidos.
 
 ```json
 { "pregunta": "¿Debería prohibirse el móvil en los institutos?",
-  "perfiles": { "openai": "optimista", "mistral": "esceptico" } }
+  "perfiles": { "openai": "optimista", "mistral": "esceptico" },
+  "moderacion": "servidor" }
 ```
 
-Los perfiles válidos son `optimista`, `esceptico`, `pragmatico`, `filosofo` y `provocador`.
+- **Perfiles válidos:** `optimista`, `esceptico`, `pragmatico`, `filosofo` y `provocador`.
+- **`moderacion`** es opcional:
+  - `"servidor"` (por defecto): el servidor envía el diálogo a Ollama (`OLLAMA_URL`) y devuelve la síntesis.
+  - `"navegador"`: el servidor devuelve `moderadora: null` y `moderadora_pendiente.messages`, y es el navegador quien llama a su Ollama. Ver [Ollama con la app de Vercel](#ollama-con-la-app-de-vercel).
 
 **Respuesta 200:**
 
@@ -80,7 +84,7 @@ Los errores incluyen `turnos_completados` con lo que se generó antes del fallo.
 3. **Debate.** Hay 3 rondas y en cada una habla primero OpenAI y después Mistral (6 turnos). Cada llamada lleva:
    - un mensaje `system` con las reglas comunes y **las instrucciones del perfil elegido**;
    - un mensaje `user` con la pregunta, **todas las intervenciones anteriores** y la instrucción del turno ("responde a la última intervención de…").
-4. **Moderación.** El diálogo se envía a DeepSeek por Ollama con `format` (un esquema JSON). Así la moderadora está obligada a devolver `acuerdos`, `desacuerdos` y `cuestion_abierta`.
+4. **Moderación.** El diálogo se envía a DeepSeek por Ollama con `format`, un esquema JSON con límites (`maxItems: 3` y `maxLength`). Ollama convierte ese esquema en gramática, así que la moderadora tiene que devolver `acuerdos`, `desacuerdos` y `cuestion_abierta` y no puede entrar en bucle. Si aun así el JSON llega cortado, se reintenta una vez (`lib/moderation.ts`).
 5. **Tiempo de espera.** Cada llamada usa `AbortSignal.timeout`: 30 s para OpenAI y Mistral, 120 s para Ollama. Se puede cambiar en el entorno.
 6. **Registro.** Cada llamada deja una línea en la consola del servidor con la parte, el modelo, el turno, el estado HTTP y la duración. Nunca se registran cabeceras ni claves.
 
@@ -119,12 +123,71 @@ Ejemplo de registro de un debate completo:
 [debate] ✓ completado en 34914 ms (6 turnos + síntesis)
 ```
 
+## Ollama con la app de Vercel
+
+### Por qué falla `fetch("http://localhost:11434")` en el servidor
+
+En Vercel, `/api/debate` se ejecuta en los servidores de Vercel. Para ese código, `localhost` es la propia máquina de Vercel, no tu ordenador, y allí no hay ningún Ollama. Por eso responde 503 `ECONNREFUSED`. El navegador, en cambio, sí se ejecuta en tu ordenador, así que puede llegar a `http://localhost:11434`.
+
+### Cómo está resuelto
+
+La web usa `moderacion: "navegador"` ([`lib/stream-reply.ts`](lib/stream-reply.ts)):
+
+1. El navegador comprueba `GET /api/tags` en tu Ollama. Si no responde, se detiene y **no gasta saldo** en OpenAI ni en Mistral.
+2. `POST /api/debate`: el servidor valida la petición y hace el debate entre OpenAI y Mistral. Las API keys siguen solo en el servidor.
+3. El navegador llama a `streamReply("ollama", messages, signal)`, que hace `POST /api/chat` a tu Ollama con `stream: true` y lee la respuesta NDJSON (un JSON por línea). La síntesis aparece en streaming y al final se valida.
+
+En `localhost`, el selector "Moderación" empieza en **Servidor**, que es lo que pide la consigna 0613. En Vercel empieza en **Navegador**.
+
+Variables opcionales, que se incrustan al compilar:
+
+- `NEXT_PUBLIC_OLLAMA_URL`: por defecto `http://localhost:11434`.
+- `NEXT_PUBLIC_OLLAMA_MODEL`: por defecto `deepseek-r1:8b`.
+
+### Configurar Ollama para que acepte la web de Vercel (CORS)
+
+Por defecto, Ollama solo acepta peticiones de navegador desde `localhost`. Para la web de Vercel responde **403**. Hay que añadir el dominio a `OLLAMA_ORIGINS`:
+
+```powershell
+# Windows (PowerShell). Después CIERRA Ollama (icono de la bandeja → Quit) y vuelve a abrirlo.
+setx OLLAMA_ORIGINS "https://debate-ia-pi.vercel.app"
+```
+
+```bash
+# macOS
+launchctl setenv OLLAMA_ORIGINS "https://debate-ia-pi.vercel.app"   # y reinicia Ollama
+# Linux (servicio systemd): sudo systemctl edit ollama  →  [Service]
+#   Environment="OLLAMA_ORIGINS=https://debate-ia-pi.vercel.app"
+```
+
+Para comprobarlo, simula la petición previa (preflight) que hace el navegador:
+
+```bash
+curl -i -X OPTIONS http://localhost:11434/api/chat \
+  -H "Origin: https://debate-ia-pi.vercel.app" \
+  -H "Access-Control-Request-Method: POST" \
+  -H "Access-Control-Request-Headers: content-type"
+# Bien: HTTP 204 + "Access-Control-Allow-Origin: https://debate-ia-pi.vercel.app"
+# Mal:  HTTP 403 → OLLAMA_ORIGINS no está aplicado (¿reiniciaste Ollama?)
+```
+
+### Limitaciones
+
+- **Navegadores.** Funciona en Chrome, Edge y Firefox:
+  - Chrome y Edge pueden pedir permiso de "acceso a la red local" la primera vez.
+  - Safari bloquea `http://localhost` desde una página `https`.
+  - Brave lo bloquea con los escudos activados.
+- **Quién puede usarla.** Solo quien tenga Ollama abierto **en su propio ordenador**, con `deepseek-r1:8b` descargado y `OLLAMA_ORIGINS` configurado. Un visitante cualquiera verá el error "No se pudo conectar con Ollama…".
+- **Qué queda visible en el navegador.** Las intervenciones, el prompt de la moderadora, la URL y el modelo de Ollama (están en el bundle y en DevTools). Las API keys de OpenAI y Mistral **no** son visibles: solo se usan en el servidor.
+- **CORS y Ollama apagado dan el mismo error.** El navegador no deja distinguirlos, así que el mensaje dice qué revisar en cada caso.
+- **Alternativa si la app pública debe usar siempre tu Ollama.** Usa `moderacion: "servidor"` y expón Ollama con un túnel (ver abajo), o instálalo en un servidor propio (un VPS con GPU), protegido con autenticación (por ejemplo, Cloudflare Access o un proxy con token). Así cualquier visitante usa tu modelo, pero también consume tus recursos.
+
 ## Despliegue en Vercel
 
 El proyecto de Vercel (`debate-ia`) **no está conectado a GitHub**: subir cambios a `main` no lo despliega. Para desplegar, ejecuta `vercel --prod` desde la carpeta del proyecto.
 
 1. En Vercel → Settings → Environment Variables, crea `OPENAI_API_KEY` y `MISTRAL_API_KEY`. Las variables `*_MODEL` son opcionales.
-2. Vercel no puede llegar al `localhost` de tu ordenador. Para que la moderadora funcione desde el enlace de Vercel, **publica tu Ollama con un túnel** y pon su URL en `OLLAMA_URL`:
+2. *(Opcional: solo para la moderación en el servidor desde Vercel.)* Vercel no puede llegar al `localhost` de tu ordenador, así que **publica tu Ollama con un túnel** y pon su URL en `OLLAMA_URL`:
 
    ```bash
    winget install Cloudflare.cloudflared
@@ -139,7 +202,9 @@ El proyecto de Vercel (`debate-ia`) **no está conectado a GitHub**: subir cambi
 
 - **Perfiles:** `PROFILES` en [`lib/profiles.ts`](lib/profiles.ts).
 - **Número de rondas:** `ROUNDS` en el mismo archivo.
-- **Prompts del debate y de la moderadora:** [`lib/debate.ts`](lib/debate.ts).
+- **Prompts del debate:** [`lib/debate.ts`](lib/debate.ts).
+- **Prompt, esquema y opciones de la moderadora:** [`lib/moderation.ts`](lib/moderation.ts).
+- **Paleta:** las variables `--black`, `--slate`, `--cyan`, `--white` y `--gradient` en [`app/globals.css`](app/globals.css). El shader del fondo usa el mismo degradado.
 
 ## Stack
 

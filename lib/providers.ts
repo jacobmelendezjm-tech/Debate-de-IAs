@@ -2,6 +2,7 @@
  * Llamadas HTTP a los tres proveedores. SOLO se importa desde el servidor
  * (app/api/debate/route.ts): aquí se leen las API keys de process.env.
  */
+import { MODERATION_ATTEMPTS, MODERATION_OPTIONS, SYNTHESIS_SCHEMA, parseSynthesis, type Synthesis } from "./moderation"
 import type { ChatMessage, Part } from "./profiles"
 
 export type FailureKind =
@@ -156,19 +157,6 @@ export function chatMistral(messages: ChatMessage[], context: string) {
   )
 }
 
-/** Esquema que Ollama obliga a cumplir a la moderadora (structured outputs). */
-const SYNTHESIS_SCHEMA = {
-  type: "object",
-  properties: {
-    acuerdos: { type: "array", items: { type: "string" } },
-    desacuerdos: { type: "array", items: { type: "string" } },
-    cuestion_abierta: { type: "string" },
-  },
-  required: ["acuerdos", "desacuerdos", "cuestion_abierta"],
-}
-
-export type Synthesis = { acuerdos: string[]; desacuerdos: string[]; cuestion_abierta: string }
-
 const ollamaBase = () => (process.env.OLLAMA_URL ?? "http://localhost:11434").replace(/\/+$/, "")
 
 /**
@@ -197,6 +185,19 @@ export async function checkOllama() {
 
 /** DeepSeek en local mediante Ollama. Devuelve la síntesis ya validada. */
 export async function moderateWithOllama(messages: ChatMessage[]): Promise<Synthesis> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await moderateOnce(messages, attempt)
+    } catch (err) {
+      const retry =
+        err instanceof ProviderError && err.kind === "respuesta_invalida" && attempt < MODERATION_ATTEMPTS
+      if (!retry) throw err
+      console.warn(`[debate] ! ollama   ${(err as Error).message}; reintento ${attempt + 1}/${MODERATION_ATTEMPTS}`)
+    }
+  }
+}
+
+async function moderateOnce(messages: ChatMessage[], attempt: number): Promise<Synthesis> {
   const base = ollamaBase()
   const model = OLLAMA_MODEL()
   const data = (await callProvider(
@@ -212,32 +213,19 @@ export async function moderateWithOllama(messages: ChatMessage[]): Promise<Synth
         stream: false,
         think: false,
         format: SYNTHESIS_SCHEMA,
-        // Contexto reducido: con el valor por defecto (131k) el modelo no cabe en memoria.
-        options: { num_ctx: 8192, temperature: 0.3 },
+        // Contexto reducido (con 131k el modelo no cabe en memoria) y salida limitada.
+        options: MODERATION_OPTIONS,
       }),
     },
     timeoutMs("OLLAMA_TIMEOUT_MS", 120_000),
-    "síntesis de la moderadora"
+    attempt > 1 ? `síntesis de la moderadora (intento ${attempt})` : "síntesis de la moderadora"
   )) as { message?: { content?: string } }
 
-  const raw = (data.message?.content ?? "").replace(/<think>[\s\S]*?<\/think>/g, "").trim()
-  let parsed: Partial<Synthesis>
   try {
-    parsed = JSON.parse(raw)
-  } catch {
-    throw new ProviderError("ollama", "respuesta_invalida", "La moderadora no devolvió un JSON válido")
+    return parseSynthesis(data.message?.content ?? "")
+  } catch (err) {
+    throw new ProviderError("ollama", "respuesta_invalida", (err as Error).message)
   }
-  const list = (v: unknown) =>
-    Array.isArray(v) ? v.map((x) => String(x).trim()).filter(Boolean) : []
-  const synthesis: Synthesis = {
-    acuerdos: list(parsed.acuerdos),
-    desacuerdos: list(parsed.desacuerdos),
-    cuestion_abierta: String(parsed.cuestion_abierta ?? "").trim(),
-  }
-  if (!synthesis.acuerdos.length && !synthesis.desacuerdos.length && !synthesis.cuestion_abierta) {
-    throw new ProviderError("ollama", "respuesta_invalida", "La moderadora devolvió una síntesis vacía")
-  }
-  return synthesis
 }
 
 /** Quita el nombre del participante al inicio ("OpenAI:") y el markdown de negritas/títulos. */

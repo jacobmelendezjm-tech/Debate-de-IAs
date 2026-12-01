@@ -21,7 +21,9 @@ app/api/debate/route.ts   → GET (catálogo de perfiles) y POST (debate). Solo 
 lib/profiles.ts           → perfiles, participantes, ROUNDS y tipos del JSON. Sin secretos: también lo usa la UI.
 lib/debate.ts             → validateConfig() y runDebate(): prompts y orquestación.
 lib/providers.ts          → fetch a OpenAI, Mistral y Ollama, timeouts, ProviderError y logs. Solo servidor.
-components/debate/debate-card.tsx → UI: selectores de perfil, una llamada a /api/debate y la síntesis en 3 bloques.
+lib/moderation.ts         → prompt, esquema, opciones y parseSynthesis de la moderadora (servidor + navegador).
+lib/stream-reply.ts       → Ollama DESDE EL NAVEGADOR: checkOllamaFromBrowser, streamReply (NDJSON), streamModeration.
+components/debate/debate-card.tsx → UI: selectores de perfil y de moderación, /api/debate y la síntesis (en streaming en modo navegador).
 pruebas/                  → cuerpos JSON de las pruebas y resultados/ con las evidencias.
 ```
 
@@ -72,7 +74,42 @@ La respuesta de error incluye `turnos_completados`.
   - La pregunta vacía y el perfil `pirata` devuelven 400.
   - Sin túnel, un debate válido devuelve 503 `fallo:"ollama"` (ECONNREFUSED). Para un debate completo en producción falta poner en `OLLAMA_URL` la URL de un túnel `cloudflared`.
 
-## 6. Notas
+## 6. Moderación desde el navegador (prompt del profesor, 2026-12-01)
+
+**Problema.** En Vercel, `/api/*` se ejecuta en Vercel, y para ese código `localhost:11434` no es el ordenador del usuario. El profesor pidió que fuera el navegador quien llamara a Ollama.
+
+**Adaptación.** El prompt original asumía la versión 0612, con DeepSeek como debatiente y la ruta `/api/ollama`. Para no romper 0613 (que exige que el servidor envíe el diálogo a Ollama) se añadió `moderacion: "servidor" | "navegador"`:
+
+- **`servidor`** (por defecto). Es el comportamiento de 0613 y el que se usa en las pruebas con curl.
+- **`navegador`.**
+  - El servidor hace el debate y devuelve `moderadora_pendiente.messages`.
+  - `lib/stream-reply.ts`:
+    - `checkOllamaFromBrowser` comprueba Ollama antes de gastar saldo.
+    - `streamReply("ollama", messages, signal)` hace streaming NDJSON.
+    - `streamModeration` añade el esquema y un timeout de 120 s.
+- **OpenAI y Mistral** siguen dentro de `/api/debate` (keys en el servidor). No se recreó `/api/openai`, porque sería un endpoint sin validar.
+
+**Bucle de deepseek-r1.** Con streaming, una vez repitió preguntas en `cuestion_abierta` sin parar. Se arregló así:
+- `maxItems` y `maxLength` en el esquema (Ollama lo convierte en gramática);
+- `num_predict: 1000` y `repeat_penalty: 1.15`;
+- un reintento si el JSON no es válido.
+
+Tras el arreglo, 5 de 5 síntesis fueron válidas, en 11–15 s.
+
+**CORS.** Ollama acepta `localhost` por defecto. `https://debate-ia-pi.vercel.app` recibe 403 hasta que el usuario configure `OLLAMA_ORIGINS` y reinicie Ollama. Ese cambio lo tiene que hacer el usuario en su sistema.
+
+**Paleta** (tras el cambio del usuario, 2026-12-01):
+
+| Nombre | Color | Uso |
+| --- | --- | --- |
+| Black | `#05080B` | base |
+| Slate | `#0E1A24` | profundidad |
+| Cyan | `#00B4F0` | acento |
+| White | `#FFFFFF` | texto |
+
+Se aplica con neumorfismo oscuro. El shader tiñe su intensidad con el degradado Black → Slate → Cyan → White. Colores de los participantes: OpenAI en cian, Mistral en blanco y la moderadora en `#7FD9F7`.
+
+## 7. Notas
 
 - Es **Next.js 16**: lee `node_modules/next/dist/docs/` antes de tocar APIs de Next (lo indica `AGENTS.md`).
 - Antes de hacer commit, comprueba que no se cuela ninguna key: `git diff --cached | grep -E "sk-proj-|mstrl_"`.
