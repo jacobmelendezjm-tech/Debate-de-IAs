@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import PhosphorBackground from "@/components/ui/phosphor-30"
+import { NeuSelect, type NeuOption } from "@/components/debate/neu-select"
 import {
   DEBATERS,
   MODERATOR,
@@ -21,6 +22,17 @@ import {
   checkOllamaFromBrowser,
   streamModeration,
 } from "@/lib/stream-reply"
+
+const PROFILE_OPTIONS: NeuOption[] = PROFILES.map((p) => ({
+  value: p.id,
+  label: p.nombre,
+  description: p.descripcion,
+}))
+
+const MODERATION_OPTIONS_UI: NeuOption[] = [
+  { value: "navegador", label: "Navegador", description: "Tu navegador llama a tu Ollama local" },
+  { value: "servidor", label: "Servidor", description: "El servidor llama a Ollama (OLLAMA_URL)" },
+]
 
 const PART_LABEL: Record<string, string> = {
   openai: "OpenAI",
@@ -254,34 +266,24 @@ export function DebateCard() {
         <form className="neu-form" onSubmit={startDebate}>
           <div className="neu-selects">
             {(Object.keys(DEBATERS) as Debater[]).map((k) => (
-              <label key={k} className="neu-select-label" style={{ color: DEBATERS[k].color }}>
-                {DEBATERS[k].nombre}
-                <select
-                  className="neu-select"
-                  value={perfiles[k]}
-                  disabled={running}
-                  onChange={(e) => setPerfiles((p) => ({ ...p, [k]: e.target.value }))}
-                >
-                  {PROFILES.map((p) => (
-                    <option key={p.id} value={p.id} title={p.descripcion}>
-                      {p.nombre}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ))}
-            <label className="neu-select-label" style={{ color: MODERATOR.color }}>
-              Moderación
-              <select
-                className="neu-select"
-                value={moderacion}
+              <NeuSelect
+                key={k}
+                label={DEBATERS[k].nombre}
+                color={DEBATERS[k].color}
+                value={perfiles[k]}
                 disabled={running}
-                onChange={(e) => setModeracion(e.target.value as Moderacion)}
-              >
-                <option value="navegador">Navegador</option>
-                <option value="servidor">Servidor</option>
-              </select>
-            </label>
+                options={PROFILE_OPTIONS}
+                onChange={(v) => setPerfiles((p) => ({ ...p, [k]: v }))}
+              />
+            ))}
+            <NeuSelect
+              label="Moderación"
+              color={MODERATOR.color}
+              value={moderacion}
+              disabled={running}
+              options={MODERATION_OPTIONS_UI}
+              onChange={(v) => setModeracion(v as Moderacion)}
+            />
           </div>
           <div className="neu-row">
             <input
