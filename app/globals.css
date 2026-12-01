@@ -288,3 +288,11 @@
 .neu-bubble.typing .neu-bubble-head { margin-bottom: 0; }
 .neu-bubble.typing .neu-stream { margin-top: 8px; max-height: 120px; }
 .neu-notice { align-self: center; font-size: 0.85rem; opacity: 0.6; }
+/* Texto que se está escribiendo: cursor parpadeante al final */
+.neu-caret {
+  display: inline-block; width: 2px; height: 1.05em; margin-left: 2px; vertical-align: -0.15em;
+  background: currentColor; animation: neu-caret 1s steps(1) infinite;
+}
+@keyframes neu-caret { 50% { opacity: 0; } }
+.neu-bubble.writing { animation: none; }
+@media (prefers-reduced-motion: reduce) { .neu-caret { animation: none; } }

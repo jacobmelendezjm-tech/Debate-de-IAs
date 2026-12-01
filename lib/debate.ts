@@ -147,7 +147,11 @@ export async function runDebate(cfg: DebateConfig, opts: RunOptions = {}): Promi
       const texto = await call[who](
         debaterMessages(cfg, who, round, turns),
         `turno ${numero} (perfil: ${cfg.perfiles[who].id})`,
-        cancel
+        {
+          cancel,
+          // Solo en modo chat: cada fragmento se reenvía al navegador según llega.
+          onDelta: onEvent ? (texto) => onEvent({ tipo: "fragmento", quien: who, numero, texto }) : undefined,
+        }
       )
       const turno: DebateTurn = { numero, quien: who, modelo: model[who], perfil: cfg.perfiles[who].id, texto }
       turns.push(turno)

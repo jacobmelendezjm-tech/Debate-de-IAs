@@ -130,6 +130,9 @@ export type DebateError = {
 export type DebateEvent =
   | { tipo: "inicio"; pregunta: string; perfiles: DebateResponse["perfiles"]; moderacion: Moderacion }
   | { tipo: "escribiendo"; quien: Debater | "deepseek"; numero?: number }
+  /** Un trozo del texto que el modelo está escribiendo (efecto de escritura en el chat). */
+  | { tipo: "fragmento"; quien: Debater; numero: number; texto: string }
+  /** El turno terminado, con el texto ya limpio: sustituye a los fragmentos. */
   | { tipo: "turno"; turno: DebateTurn }
   | { tipo: "fin"; resultado: DebateResponse }
   | { tipo: "error"; error: DebateError }

@@ -1,7 +1,8 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { NeuSelect, type NeuOption } from "@/components/debate/neu-select"
+import { useTypewriter } from "@/components/debate/use-typewriter"
 import {
   DEBATERS,
   MODERATOR,
@@ -47,17 +48,21 @@ function profileName(id: string) {
   return PROFILES.find((p) => p.id === id)?.nombre ?? id
 }
 
-function Turn({ t }: { t: DebateTurn }) {
+function Turn({ t, writing = false }: { t: DebateTurn; writing?: boolean }) {
   const d = DEBATERS[t.quien]
   return (
-    <article className={`neu-bubble ${t.quien === "openai" ? "left" : "right"}`}>
+    <article className={`neu-bubble ${t.quien === "openai" ? "left" : "right"}${writing ? " writing" : ""}`}>
       <div className="neu-bubble-head" style={{ color: d.color }}>
         {d.emoji} {d.nombre}
         <span className="neu-turn">
           {profileName(t.perfil)} · Turno {t.numero}/{ROUNDS * 2}
         </span>
       </div>
-      <p>{t.texto}</p>
+      <p>
+        {/* Mientras se escribe, se quitan los asteriscos de markdown que el texto final ya no lleva. */}
+        {writing ? t.texto.replace(/\*+/g, "") : t.texto}
+        {writing && <span className="neu-caret" aria-hidden />}
+      </p>
     </article>
   )
 }
@@ -103,6 +108,10 @@ export function DebateCard() {
   const [asked, setAsked] = useState<string | null>(null)
   const [turns, setTurns] = useState<DebateTurn[]>([])
   const [typing, setTyping] = useState<Speaker | null>(null)
+  // Efecto de escritura: los fragmentos se muestran a ritmo de tecleo y cada turno, al
+  // terminar de escribirse, pasa a la lista de mensajes.
+  const typewriter = useTypewriter(useCallback((t: DebateTurn) => setTurns((prev) => [...prev, t]), []))
+  const { draft } = typewriter
   const [moderadora, setModeradora] = useState<ModeratorSynthesis | null>(null)
   const [moderadaEn, setModeradaEn] = useState<Moderacion | null>(null)
   const [error, setError] = useState<DebateError | null>(null)
@@ -124,7 +133,7 @@ export function DebateCard() {
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" })
-  }, [turns, typing, moderadora, error, notice, phase, modStream])
+  }, [turns, draft, typing, moderadora, error, notice, phase, modStream])
 
   async function startDebate(e: React.FormEvent) {
     e.preventDefault()
@@ -135,6 +144,7 @@ export function DebateCard() {
     setRunning(true)
     setAsked(null)
     setTurns([])
+    typewriter.start()
     setTyping(null)
     setModeradora(null)
     setModeradaEn(null)
@@ -170,10 +180,15 @@ export function DebateCard() {
           setModeradaEn(ev.moderacion)
         } else if (ev.tipo === "escribiendo") {
           setTyping(ev.quien)
+        } else if (ev.tipo === "fragmento") {
+          setTyping(null)
+          typewriter.fragment(ev.quien, ev.numero, ev.texto)
         } else if (ev.tipo === "turno") {
           setTyping(null)
-          setTurns((prev) => [...prev, ev.turno])
+          typewriter.finish(ev.turno)
         } else if (ev.tipo === "error") {
+          // Primero se termina de escribir lo que ya llegó; después, el error.
+          await typewriter.drained(signal)
           setTyping(null)
           return setError(ev.error)
         } else if (ev.tipo === "fin") {
@@ -181,6 +196,8 @@ export function DebateCard() {
         }
       }
       if (!final) throw new Error("La conexión con el servidor se cortó antes de terminar el debate.")
+      // Espera a que el último mensaje termine de escribirse antes de la síntesis.
+      await typewriter.drained(signal)
       setTyping(null)
       if (final.moderadora) setModeradora(final.moderadora)
 
@@ -208,6 +225,7 @@ export function DebateCard() {
       }
     } catch (err) {
       if ((err as Error).name === "AbortError") {
+        typewriter.stop()
         setNotice("Debate detenido.")
         return
       }
@@ -215,6 +233,8 @@ export function DebateCard() {
         setError({ error: err.message, fallo: "ollama", tipo: err.tipo })
       else setError({ error: (err as Error).message })
     } finally {
+      // Apaga el bucle de animación: entre debates no debe consumir nada.
+      typewriter.stop()
       setRunning(false)
       setTyping(null)
       setPhase("")
@@ -264,7 +284,15 @@ export function DebateCard() {
             <Turn key={t.numero} t={t} />
           ))}
 
-          {typing && <Typing who={typing} preview={typing === "deepseek" ? modStream : undefined} />}
+          {draft ? (
+            draft.texto ? (
+              <Turn t={{ ...draft, modelo: "", perfil: perfiles[draft.quien] }} writing />
+            ) : (
+              <Typing who={draft.quien} />
+            )
+          ) : (
+            typing && <Typing who={typing} preview={typing === "deepseek" ? modStream : undefined} />
+          )}
 
           {moderadora && (
             <article className="neu-bubble center">

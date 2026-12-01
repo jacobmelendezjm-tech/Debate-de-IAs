@@ -54,19 +54,48 @@ function timeoutMs(envName: string, fallback: number) {
   return Number.isFinite(n) && n > 0 ? n : fallback
 }
 
+/** Traduce un fallo de fetch (o de la lectura del cuerpo) al error de integración que toca. */
+function fetchFailure(part: Part, err: unknown, ms: number, started: number, cancel?: AbortSignal): Error {
+  const elapsed = Date.now() - started
+  if (cancel?.aborted) {
+    console.warn(`[debate] · ${part.padEnd(7)} cancelado por el cliente tras ${elapsed} ms`)
+    return new DebateCancelled()
+  }
+  if (err instanceof ProviderError) return err
+  const name = (err as Error)?.name
+  if (name === "TimeoutError" || name === "AbortError") {
+    console.error(`[debate] ✗ ${part.padEnd(7)} timeout tras ${elapsed} ms`)
+    return new ProviderError(part, "timeout", `${LABEL[part]} no respondió en ${ms / 1000} s`)
+  }
+  const cause = (err as { cause?: { code?: string } })?.cause?.code ?? (err as Error).message
+  console.error(`[debate] ✗ ${part.padEnd(7)} sin conexión (${cause}) tras ${elapsed} ms`)
+  return new ProviderError(
+    part,
+    "no_disponible",
+    part === "ollama"
+      ? `Ollama no está disponible (${cause}). ¿Está en marcha en ${process.env.OLLAMA_URL ?? "http://localhost:11434"}?`
+      : `No se pudo conectar con ${LABEL[part]} (${cause})`
+  )
+}
+
+type CallOptions = {
+  context: string
+  cancel?: AbortSignal
+}
+
 /**
  * fetch con tiempo de espera y registro. El log solo muestra parte, modelo,
- * estado y duración: nunca cabeceras ni claves.
+ * estado y duración: nunca cabeceras ni claves. Devuelve la respuesta ya comprobada (2xx)
+ * y la señal que hay que seguir usando mientras se lee el cuerpo.
  */
-async function callProvider(
+async function openProvider(
   part: Part,
   model: string,
   url: string,
   init: RequestInit,
   ms: number,
-  context: string,
-  cancel?: AbortSignal
-): Promise<unknown> {
+  { context, cancel }: CallOptions
+): Promise<{ res: Response; started: number }> {
   const started = Date.now()
   console.log(`[debate] → ${part.padEnd(7)} ${model} · ${context}`)
   let res: Response
@@ -74,25 +103,7 @@ async function callProvider(
     const timeout = AbortSignal.timeout(ms)
     res = await fetch(url, { ...init, signal: cancel ? AbortSignal.any([cancel, timeout]) : timeout })
   } catch (err) {
-    const elapsed = Date.now() - started
-    if (cancel?.aborted) {
-      console.warn(`[debate] · ${part.padEnd(7)} cancelado por el cliente tras ${elapsed} ms`)
-      throw new DebateCancelled()
-    }
-    const name = (err as Error)?.name
-    if (name === "TimeoutError" || name === "AbortError") {
-      console.error(`[debate] ✗ ${part.padEnd(7)} timeout tras ${elapsed} ms`)
-      throw new ProviderError(part, "timeout", `${LABEL[part]} no respondió en ${ms / 1000} s`)
-    }
-    const cause = (err as { cause?: { code?: string } })?.cause?.code ?? (err as Error).message
-    console.error(`[debate] ✗ ${part.padEnd(7)} sin conexión (${cause}) tras ${elapsed} ms`)
-    throw new ProviderError(
-      part,
-      "no_disponible",
-      part === "ollama"
-        ? `Ollama no está disponible (${cause}). ¿Está en marcha en ${process.env.OLLAMA_URL ?? "http://localhost:11434"}?`
-        : `No se pudo conectar con ${LABEL[part]} (${cause})`
-    )
+    throw fetchFailure(part, err, ms, started, cancel)
   }
 
   const elapsed = Date.now() - started
@@ -100,19 +111,66 @@ async function callProvider(
     // Solo los primeros caracteres del cuerpo: los proveedores no devuelven la key.
     const body = (await res.text().catch(() => "")).slice(0, 300)
     console.error(`[debate] ✗ ${part.padEnd(7)} HTTP ${res.status} en ${elapsed} ms`)
-    throw new ProviderError(
-      part,
-      "error_proveedor",
-      `${LABEL[part]} respondió ${res.status}: ${body}`,
-      res.status
-    )
+    throw new ProviderError(part, "error_proveedor", `${LABEL[part]} respondió ${res.status}: ${body}`, res.status)
   }
   console.log(`[debate] ← ${part.padEnd(7)} HTTP ${res.status} en ${elapsed} ms`)
+  return { res, started }
+}
+
+/** Como openProvider, pero lee el cuerpo entero como JSON. */
+async function callProvider(
+  part: Part,
+  model: string,
+  url: string,
+  init: RequestInit,
+  ms: number,
+  opts: CallOptions
+): Promise<unknown> {
+  const { res, started } = await openProvider(part, model, url, init, ms, opts)
   try {
     return await res.json()
-  } catch {
+  } catch (err) {
+    if (opts.cancel?.aborted || (err as Error)?.name === "TimeoutError") throw fetchFailure(part, err, ms, started, opts.cancel)
     throw new ProviderError(part, "respuesta_invalida", `${LABEL[part]} devolvió un JSON no válido`)
   }
+}
+
+export type ChatOptions = {
+  cancel?: AbortSignal
+  /** Si se pasa, la respuesta se pide en streaming y se llama con cada fragmento de texto. */
+  onDelta?: (fragment: string) => void
+}
+
+/**
+ * Lee un stream SSE de chat completions (OpenAI y Mistral usan el mismo formato):
+ * líneas "data: {json}" con choices[0].delta.content, terminadas en "data: [DONE]".
+ */
+async function readChatStream(body: ReadableStream<Uint8Array>, onDelta: (fragment: string) => void) {
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ""
+  let full = ""
+  while (true) {
+    const { value, done } = await reader.read()
+    buffer += decoder.decode(value, { stream: !done })
+    const lines = buffer.split("\n")
+    buffer = done ? "" : (lines.pop() ?? "")
+    for (const line of lines) {
+      const data = line.trim().replace(/^data:\s*/, "")
+      if (!line.trim().startsWith("data:") || data === "[DONE]") continue
+      try {
+        const fragment = JSON.parse(data)?.choices?.[0]?.delta?.content
+        if (typeof fragment === "string" && fragment) {
+          full += fragment
+          onDelta(fragment)
+        }
+      } catch {
+        // línea partida o de control: se ignora
+      }
+    }
+    if (done) break
+  }
+  return full
 }
 
 async function chatOpenAICompatible(
@@ -122,27 +180,36 @@ async function chatOpenAICompatible(
   model: string,
   messages: ChatMessage[],
   context: string,
-  cancel?: AbortSignal
+  { cancel, onDelta }: ChatOptions = {}
 ) {
   const apiKey = process.env[keyName]
   if (!apiKey) {
     console.error(`[debate] ✗ ${part.padEnd(7)} falta ${keyName} en el entorno`)
     throw new ProviderError(part, "configuracion", `Falta ${keyName} en el entorno del servidor`)
   }
-  const data = (await callProvider(
-    part,
-    model,
-    url,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ model, messages, temperature: 0.9, max_tokens: 300 }),
-    },
-    timeoutMs("PROVIDER_TIMEOUT_MS", 30_000),
-    context,
-    cancel
-  )) as { choices?: { message?: { content?: string } }[] }
-  const text = cleanReply(data.choices?.[0]?.message?.content ?? "")
+  const ms = timeoutMs("PROVIDER_TIMEOUT_MS", 30_000)
+  const init = (stream: boolean): RequestInit => ({
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+    body: JSON.stringify({ model, messages, temperature: 0.9, max_tokens: 300, stream }),
+  })
+
+  let raw: string
+  if (onDelta) {
+    const { res, started } = await openProvider(part, model, url, init(true), ms, { context, cancel })
+    if (!res.body) throw new ProviderError(part, "respuesta_invalida", `${LABEL[part]} no devolvió cuerpo`)
+    try {
+      raw = await readChatStream(res.body, onDelta)
+    } catch (err) {
+      throw fetchFailure(part, err, ms, started, cancel)
+    }
+  } else {
+    const data = (await callProvider(part, model, url, init(false), ms, { context, cancel })) as {
+      choices?: { message?: { content?: string } }[]
+    }
+    raw = data.choices?.[0]?.message?.content ?? ""
+  }
+  const text = cleanReply(raw)
   if (!text) throw new ProviderError(part, "respuesta_invalida", `${LABEL[part]} devolvió una respuesta vacía`)
   return text
 }
@@ -151,7 +218,7 @@ export const OPENAI_MODEL = () => process.env.OPENAI_MODEL ?? "gpt-4o-mini"
 export const MISTRAL_MODEL = () => process.env.MISTRAL_MODEL ?? "mistral-small-latest"
 export const OLLAMA_MODEL = () => process.env.OLLAMA_MODEL ?? "deepseek-r1:8b"
 
-export function chatOpenAI(messages: ChatMessage[], context: string, cancel?: AbortSignal) {
+export function chatOpenAI(messages: ChatMessage[], context: string, opts?: ChatOptions) {
   return chatOpenAICompatible(
     "openai",
     "https://api.openai.com/v1/chat/completions",
@@ -159,11 +226,11 @@ export function chatOpenAI(messages: ChatMessage[], context: string, cancel?: Ab
     OPENAI_MODEL(),
     messages,
     context,
-    cancel
+    opts
   )
 }
 
-export function chatMistral(messages: ChatMessage[], context: string, cancel?: AbortSignal) {
+export function chatMistral(messages: ChatMessage[], context: string, opts?: ChatOptions) {
   return chatOpenAICompatible(
     "mistral",
     "https://api.mistral.ai/v1/chat/completions",
@@ -171,7 +238,7 @@ export function chatMistral(messages: ChatMessage[], context: string, cancel?: A
     MISTRAL_MODEL(),
     messages,
     context,
-    cancel
+    opts
   )
 }
 
@@ -189,7 +256,7 @@ export async function checkOllama() {
     `${ollamaBase()}/api/tags`,
     { method: "GET" },
     timeoutMs("OLLAMA_CHECK_TIMEOUT_MS", 5_000),
-    "comprobación previa"
+    { context: "comprobación previa" }
   )) as { models?: { name?: string }[] }
   const names = (data.models ?? []).map((m) => m.name)
   if (!names.includes(model) && !names.includes(`${model}:latest`)) {
@@ -240,8 +307,10 @@ async function moderateOnce(
       }),
     },
     timeoutMs("OLLAMA_TIMEOUT_MS", 120_000),
-    attempt > 1 ? `síntesis de la moderadora (intento ${attempt})` : "síntesis de la moderadora",
-    cancel
+    {
+      context: attempt > 1 ? `síntesis de la moderadora (intento ${attempt})` : "síntesis de la moderadora",
+      cancel,
+    }
   )) as { message?: { content?: string } }
 
   try {
