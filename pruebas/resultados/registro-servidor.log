@@ -1,0 +1,73 @@
+[debate] petición rechazada (400): La pregunta no puede estar vacía. No se llama a ningún modelo.
+[debate] petición rechazada (400): Perfil desconocido para mistral: "pirata". Valores válidos: optimista, esceptico, pragmatico, filosofo, provocador. No se llama a ningún modelo.
+[debate] petición rechazada: el cuerpo no es JSON. No se llama a ningún modelo.
+[debate] nueva petición · openai=optimista · mistral=esceptico · "�Deber�a prohibirse el m�vil en los institutos?"
+[debate] → openai  gpt-4o-mini · turno 1 (perfil: optimista)
+[debate] ← openai  HTTP 200 en 3100 ms
+[debate] → mistral mistral-small-latest · turno 2 (perfil: esceptico)
+[debate] ← mistral HTTP 200 en 1803 ms
+[debate] → openai  gpt-4o-mini · turno 3 (perfil: optimista)
+[debate] ← openai  HTTP 200 en 2527 ms
+[debate] → mistral mistral-small-latest · turno 4 (perfil: esceptico)
+[debate] ← mistral HTTP 200 en 1853 ms
+[debate] → openai  gpt-4o-mini · turno 5 (perfil: optimista)
+[debate] ← openai  HTTP 200 en 3641 ms
+[debate] → mistral mistral-small-latest · turno 6 (perfil: esceptico)
+[debate] ← mistral HTTP 200 en 3730 ms
+[debate] → ollama  deepseek-r1:8b · síntesis de la moderadora
+[debate] ← ollama  HTTP 200 en 24698 ms
+[debate] ✓ completado en 41383 ms (6 turnos + síntesis)
+[debate] nueva petición · openai=optimista · mistral=filosofo · "¿Debería prohibirse el móvil en los institutos?"
+[debate] → openai  gpt-4o-mini · turno 1 (perfil: optimista)
+[debate] ← openai  HTTP 200 en 2344 ms
+[debate] → mistral mistral-small-latest · turno 2 (perfil: filosofo)
+[debate] ← mistral HTTP 200 en 1761 ms
+[debate] → openai  gpt-4o-mini · turno 3 (perfil: optimista)
+[debate] ← openai  HTTP 200 en 3173 ms
+[debate] → mistral mistral-small-latest · turno 4 (perfil: filosofo)
+[debate] ← mistral HTTP 200 en 2183 ms
+[debate] → openai  gpt-4o-mini · turno 5 (perfil: optimista)
+[debate] ← openai  HTTP 200 en 3078 ms
+[debate] → mistral mistral-small-latest · turno 6 (perfil: filosofo)
+[debate] ← mistral HTTP 200 en 2460 ms
+[debate] → ollama  deepseek-r1:8b · síntesis de la moderadora
+[debate] ← ollama  HTTP 200 en 21333 ms
+[debate] ✓ completado en 36357 ms (6 turnos + síntesis)
+[debate] nueva petición · openai=optimista · mistral=filosofo · "¿Debería prohibirse el móvil en los institutos?"
+[debate] → openai  gpt-4o-mini · turno 1 (perfil: optimista)
+[debate] ← openai  HTTP 200 en 2089 ms
+[debate] → mistral mistral-small-latest · turno 2 (perfil: filosofo)
+[debate] ← mistral HTTP 200 en 1416 ms
+[debate] → openai  gpt-4o-mini · turno 3 (perfil: optimista)
+[debate] ← openai  HTTP 200 en 2327 ms
+[debate] → mistral mistral-small-latest · turno 4 (perfil: filosofo)
+[debate] ← mistral HTTP 200 en 1746 ms
+[debate] → openai  gpt-4o-mini · turno 5 (perfil: optimista)
+[debate] ← openai  HTTP 200 en 2763 ms
+[debate] → mistral mistral-small-latest · turno 6 (perfil: filosofo)
+[debate] ← mistral HTTP 200 en 1971 ms
+[debate] → ollama  deepseek-r1:8b · síntesis de la moderadora
+[debate] ✗ ollama  sin conexión (ECONNREFUSED) tras 5 ms
+[debate] ✗ debate interrumpido · fallo=ollama · tipo=no_disponible
+[debate] nueva petición · openai=optimista · mistral=filosofo · "¿Debería prohibirse el móvil en los institutos?"
+[debate] → ollama  deepseek-r1:8b · comprobación previa
+[debate] ✗ ollama  sin conexión (ECONNREFUSED) tras 3 ms
+[debate] ✗ debate interrumpido · fallo=ollama · tipo=no_disponible
+[debate] nueva petición · openai=optimista · mistral=filosofo · "¿Debería prohibirse el móvil en los institutos?"
+[debate] → ollama  deepseek-r1:8b · comprobación previa
+[debate] ← ollama  HTTP 200 en 35 ms
+[debate] → openai  gpt-4o-mini · turno 1 (perfil: optimista)
+[debate] ← openai  HTTP 200 en 2632 ms
+[debate] → mistral mistral-small-latest · turno 2 (perfil: filosofo)
+[debate] ← mistral HTTP 200 en 2393 ms
+[debate] → openai  gpt-4o-mini · turno 3 (perfil: optimista)
+[debate] ← openai  HTTP 200 en 2539 ms
+[debate] → mistral mistral-small-latest · turno 4 (perfil: filosofo)
+[debate] ← mistral HTTP 200 en 2022 ms
+[debate] → openai  gpt-4o-mini · turno 5 (perfil: optimista)
+[debate] ← openai  HTTP 200 en 2739 ms
+[debate] → mistral mistral-small-latest · turno 6 (perfil: filosofo)
+[debate] ← mistral HTTP 200 en 2266 ms
+[debate] → ollama  deepseek-r1:8b · síntesis de la moderadora
+[debate] ← ollama  HTTP 200 en 20254 ms
+[debate] ✓ completado en 34914 ms (6 turnos + síntesis)

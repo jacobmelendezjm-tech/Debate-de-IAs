@@ -3,144 +3,157 @@
 import { useEffect, useRef, useState } from "react"
 import PhosphorBackground from "@/components/ui/phosphor-30"
 import {
-  MAX_TURNS,
-  PERSONAS,
-  turnInstruction,
-  type ChatMessage,
-  type Speaker,
-} from "@/lib/personas"
+  DEBATERS,
+  MODERATOR,
+  PROFILES,
+  ROUNDS,
+  type DebateError,
+  type DebateResponse,
+  type DebateTurn,
+  type Debater,
+} from "@/lib/profiles"
 
-type Entry = { speaker: Speaker; text: string; turn?: number; error?: boolean }
-
-const ENDPOINT: Record<Speaker, string> = {
-  deepseek: "/api/ollama",
-  openai: "/api/openai",
-  mistral: "/api/mistral",
+const PART_LABEL: Record<string, string> = {
+  openai: "OpenAI",
+  mistral: "Mistral",
+  ollama: "Ollama (DeepSeek)",
+  entrada: "Entrada",
 }
 
-function transcript(entries: Entry[]) {
-  return entries
-    .filter((e) => !e.error)
-    .map((e) => `${PERSONAS[e.speaker].name}: ${e.text}`)
-    .join("\n\n")
+function profileName(id: string) {
+  return PROFILES.find((p) => p.id === id)?.nombre ?? id
 }
 
-async function ask(speaker: Speaker, topic: string, history: Entry[], instruction: string) {
-  const messages: ChatMessage[] = [
-    { role: "system", content: PERSONAS[speaker].system },
-    {
-      role: "user",
-      content:
-        `Tema del debate: "${topic}"\n\n` +
-        (history.length ? `Debate hasta ahora:\n${transcript(history)}\n\n` : "") +
-        instruction,
-    },
-  ]
-  const res = await fetch(ENDPOINT[speaker], {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ messages }),
-  })
-  const data = await res.json()
-  if (!res.ok) throw new Error(data.error ?? `Error ${res.status}`)
-  return data.reply as string
+function Turn({ t }: { t: DebateTurn }) {
+  const d = DEBATERS[t.quien]
+  return (
+    <article className={`neu-bubble ${t.quien === "openai" ? "left" : "right"}`}>
+      <div className="neu-bubble-head" style={{ color: d.color }}>
+        {d.emoji} {d.nombre}
+        <span className="neu-turn">
+          {profileName(t.perfil)} · Turno {t.numero}/{ROUNDS * 2}
+        </span>
+      </div>
+      <p>{t.texto}</p>
+    </article>
+  )
 }
 
 export function DebateCard() {
-  const [topic, setTopic] = useState("")
-  const [entries, setEntries] = useState<Entry[]>([])
-  const [thinking, setThinking] = useState<Speaker | null>(null)
+  const [pregunta, setPregunta] = useState("")
+  const [perfiles, setPerfiles] = useState<Record<Debater, string>>({
+    openai: "optimista",
+    mistral: "esceptico",
+  })
+  const [result, setResult] = useState<DebateResponse | null>(null)
+  const [error, setError] = useState<DebateError | null>(null)
   const [running, setRunning] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" })
-  }, [entries, thinking])
+  }, [result, error, running])
 
   async function startDebate(e: React.FormEvent) {
     e.preventDefault()
-    const q = topic.trim()
-    if (!q || running) return
+    if (running) return
     setRunning(true)
-    const history: Entry[] = []
-    setEntries([])
-
-    const push = (entry: Entry) => {
-      history.push(entry)
-      setEntries([...history])
-    }
-
-    const turn = async (speaker: Speaker, instruction: string, n?: number) => {
-      setThinking(speaker)
-      try {
-        const text = await ask(speaker, q, history, instruction)
-        push({ speaker, text, turn: n })
-        return true
-      } catch (err) {
-        push({ speaker, text: (err as Error).message, error: true })
-        return false
-      }
-    }
-
+    setResult(null)
+    setError(null)
     try {
-      for (let n = 1; n <= MAX_TURNS; n++) {
-        if (!(await turn("deepseek", turnInstruction(n), n))) return
-        if (!(await turn("openai", turnInstruction(n), n))) return
-      }
-      await turn(
-        "mistral",
-        "El debate ha terminado. Media entre ambos y da tu veredicto final."
-      )
+      const res = await fetch("/api/debate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pregunta, perfiles }),
+      })
+      const data = await res.json().catch(() => ({ error: `Error ${res.status}` }))
+      if (res.ok) setResult(data as DebateResponse)
+      else setError(data as DebateError)
+    } catch (err) {
+      setError({ error: (err as Error).message })
     } finally {
-      setThinking(null)
       setRunning(false)
     }
   }
+
+  const turns = result?.turnos ?? error?.turnos_completados ?? []
 
   return (
     <main className="neu-page">
       <PhosphorBackground />
       <section className="neu-card">
         <header className="neu-header">
-          <h1>Debate de IAs</h1>
+          <h1>Mesa de debate IA</h1>
           <div className="neu-legend">
-            {Object.values(PERSONAS).map((p) => (
-              <span key={p.id} className="neu-chip" style={{ color: p.color }}>
-                {p.emoji} {p.name}
+            {(Object.keys(DEBATERS) as Debater[]).map((k) => (
+              <span key={k} className="neu-chip" style={{ color: DEBATERS[k].color }}>
+                {DEBATERS[k].emoji} {DEBATERS[k].nombre}
               </span>
             ))}
+            <span className="neu-chip" style={{ color: MODERATOR.color }}>
+              {MODERATOR.emoji} {MODERATOR.nombre}
+            </span>
           </div>
         </header>
 
         <div ref={scrollRef} className="neu-chat neu-inset">
-          {entries.length === 0 && !thinking && (
+          {!turns.length && !running && !error && (
             <p className="neu-empty">
-              Escribe una pregunta u opinión. Dante y Victoria debatirán {MAX_TURNS} turnos
-              cada uno y Sophie dará el veredicto final.
+              Elige un perfil para cada participante y escribe una pregunta. OpenAI y Mistral
+              debatirán {ROUNDS} rondas y DeepSeek, en local con Ollama, resumirá acuerdos,
+              desacuerdos y una cuestión abierta.
             </p>
           )}
-          {entries.map((e, i) => {
-            const p = PERSONAS[e.speaker]
-            const side =
-              e.speaker === "deepseek" ? "left" : e.speaker === "openai" ? "right" : "center"
-            return (
-              <article key={i} className={`neu-bubble ${side} ${e.error ? "error" : ""}`}>
-                <div className="neu-bubble-head" style={{ color: p.color }}>
-                  {p.emoji} {p.name}
-                  {e.turn && (
-                    <span className="neu-turn">
-                      {e.turn === MAX_TURNS ? "Epílogo" : `Turno ${e.turn}/${MAX_TURNS}`}
-                    </span>
-                  )}
-                  {e.speaker === "mistral" && <span className="neu-turn">Veredicto</span>}
-                </div>
-                <p>{e.text}</p>
-              </article>
-            )
-          })}
-          {thinking && (
-            <div className="neu-typing" style={{ color: PERSONAS[thinking].color }}>
-              {PERSONAS[thinking].emoji} {PERSONAS[thinking].name} está pensando
+
+          {turns.map((t) => (
+            <Turn key={t.numero} t={t} />
+          ))}
+
+          {result && (
+            <article className="neu-bubble center">
+              <div className="neu-bubble-head" style={{ color: MODERATOR.color }}>
+                {MODERATOR.emoji} {MODERATOR.nombre}
+                <span className="neu-turn">Síntesis · {result.moderadora.modelo}</span>
+              </div>
+              <div className="neu-synthesis">
+                <h3>Acuerdos</h3>
+                <ul>
+                  {result.moderadora.acuerdos.map((a, i) => (
+                    <li key={i}>{a}</li>
+                  ))}
+                </ul>
+                <h3>Desacuerdos</h3>
+                <ul>
+                  {result.moderadora.desacuerdos.map((a, i) => (
+                    <li key={i}>{a}</li>
+                  ))}
+                </ul>
+                <h3>Cuestión abierta</h3>
+                <p>{result.moderadora.cuestion_abierta}</p>
+              </div>
+            </article>
+          )}
+
+          {error && (
+            <article className="neu-bubble center error">
+              <div className="neu-bubble-head">
+                ⚠️ Ha fallado: {PART_LABEL[error.fallo ?? ""] ?? "servidor"}
+                {error.tipo && <span className="neu-turn">{error.tipo}</span>}
+              </div>
+              <p>{error.error}</p>
+              {error.detalles && (
+                <ul className="neu-error-list">
+                  {error.detalles.map((d, i) => (
+                    <li key={i}>{d}</li>
+                  ))}
+                </ul>
+              )}
+            </article>
+          )}
+
+          {running && (
+            <div className="neu-typing">
+              El servidor está coordinando el debate (OpenAI ↔ Mistral → DeepSeek)
               <span className="dots">
                 <i />
                 <i />
@@ -151,16 +164,38 @@ export function DebateCard() {
         </div>
 
         <form className="neu-form" onSubmit={startDebate}>
-          <input
-            className="neu-input"
-            value={topic}
-            onChange={(e) => setTopic(e.target.value)}
-            placeholder="¿La IA reemplazará a los programadores?"
-            disabled={running}
-          />
-          <button className="neu-button" type="submit" disabled={running || !topic.trim()}>
-            {running ? "Debatiendo…" : "Debatir"}
-          </button>
+          <div className="neu-selects">
+            {(Object.keys(DEBATERS) as Debater[]).map((k) => (
+              <label key={k} className="neu-select-label" style={{ color: DEBATERS[k].color }}>
+                {DEBATERS[k].nombre}
+                <select
+                  className="neu-select"
+                  value={perfiles[k]}
+                  disabled={running}
+                  onChange={(e) => setPerfiles((p) => ({ ...p, [k]: e.target.value }))}
+                >
+                  {PROFILES.map((p) => (
+                    <option key={p.id} value={p.id} title={p.descripcion}>
+                      {p.nombre}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+          <div className="neu-row">
+            <input
+              className="neu-input"
+              value={pregunta}
+              onChange={(e) => setPregunta(e.target.value)}
+              placeholder="¿La IA reemplazará a los programadores?"
+              disabled={running}
+            />
+            {/* El botón no se desactiva con la pregunta vacía: la validación la hace el servidor. */}
+            <button className="neu-button" type="submit" disabled={running}>
+              {running ? "Debatiendo…" : "Debatir"}
+            </button>
+          </div>
         </form>
       </section>
     </main>
