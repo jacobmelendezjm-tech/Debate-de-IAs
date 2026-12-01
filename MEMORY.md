@@ -68,7 +68,7 @@ La respuesta de error incluye `turnos_completados`.
 - Debate completo con `optimista` contra `esceptico`: 200 en unos 41 s, con 6 turnos y la síntesis.
 - Con `optimista` contra `filosofo` (solo cambia Mistral), el estilo cambia claramente: el filósofo cita a Sócrates y habla de dignidad.
 - Con Ollama cerrado: 503 `{fallo:"ollama", tipo:"no_disponible"}`. Al volver a abrirlo: 200 en unos 35 s.
-- Las evidencias están en `pruebas/resultados/`.
+- Evidencias regeneradas el 2026-12-01 con el código final en `pruebas/resultados/` (índice en su README). Las 4 pruebas pasan, y no hay claves en el historial de git ni en `.next/static`.
 - **Producción** (https://debate-ia-pi.vercel.app), desplegada con `vercel --prod` porque el proyecto no está conectado a GitHub:
   - `GET /api/debate` devuelve 200 con el catálogo.
   - La pregunta vacía y el perfil `pirata` devuelven 400.
