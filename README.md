@@ -4,6 +4,8 @@ Escribes una pregunta y eliges una personalidad para cada participante. **OpenAI
 
 Todo el debate lo coordina el servidor desde un único endpoint: `POST /api/debate`.
 
+**Producción:** https://debate-ia-pi.vercel.app. Para que la moderadora responda desde Vercel hace falta el túnel a Ollama (ver [Despliegue en Vercel](#despliegue-en-vercel)).
+
 | Participante | Modelo | Rol |
 | --- | --- | --- |
 | 💼 OpenAI | `gpt-4o-mini` (API de OpenAI) | Debatiente, con el perfil que elijas |
@@ -118,6 +120,8 @@ Ejemplo de registro de un debate completo:
 ```
 
 ## Despliegue en Vercel
+
+El proyecto de Vercel (`debate-ia`) **no está conectado a GitHub**: subir cambios a `main` no lo despliega. Para desplegar, ejecuta `vercel --prod` desde la carpeta del proyecto.
 
 1. En Vercel → Settings → Environment Variables, crea `OPENAI_API_KEY` y `MISTRAL_API_KEY`. Las variables `*_MODEL` son opcionales.
 2. Vercel no puede llegar al `localhost` de tu ordenador. Para que la moderadora funcione desde el enlace de Vercel, **publica tu Ollama con un túnel** y pon su URL en `OLLAMA_URL`:

@@ -67,6 +67,10 @@ La respuesta de error incluye `turnos_completados`.
 - Con `optimista` contra `filosofo` (solo cambia Mistral), el estilo cambia claramente: el filósofo cita a Sócrates y habla de dignidad.
 - Con Ollama cerrado: 503 `{fallo:"ollama", tipo:"no_disponible"}`. Al volver a abrirlo: 200 en unos 35 s.
 - Las evidencias están en `pruebas/resultados/`.
+- **Producción** (https://debate-ia-pi.vercel.app), desplegada con `vercel --prod` porque el proyecto no está conectado a GitHub:
+  - `GET /api/debate` devuelve 200 con el catálogo.
+  - La pregunta vacía y el perfil `pirata` devuelven 400.
+  - Sin túnel, un debate válido devuelve 503 `fallo:"ollama"` (ECONNREFUSED). Para un debate completo en producción falta poner en `OLLAMA_URL` la URL de un túnel `cloudflared`.
 
 ## 6. Notas
 
