@@ -9,6 +9,7 @@ import {
   ROUNDS,
   findProfile,
   type ChatMessage,
+  type DebateEvent,
   type DebateResponse,
   type DebateTurn,
   type Debater,
@@ -107,40 +108,61 @@ function debaterMessages(cfg: DebateConfig, who: Debater, round: number, turns: 
   return messages
 }
 
+export function profileSummary(cfg: DebateConfig): DebateResponse["perfiles"] {
+  return {
+    openai: { id: cfg.perfiles.openai.id, nombre: cfg.perfiles.openai.nombre },
+    mistral: { id: cfg.perfiles.mistral.id, nombre: cfg.perfiles.mistral.nombre },
+  }
+}
+
+export type RunOptions = {
+  /** Turnos completados hasta el momento (por referencia: sirven para el error parcial). */
+  turns?: DebateTurn[]
+  /** Se llama antes y después de cada intervención; lo usa el modo streaming (chat). */
+  onEvent?: (event: DebateEvent) => void
+  /** Señal de cancelación: el cliente se fue o pulsó Detener. */
+  cancel?: AbortSignal
+  /** Si la ruta ya comprobó Ollama antes de abrir el stream, no se repite. */
+  ollamaChecked?: boolean
+}
+
 /**
  * Ejecuta el debate completo. Si falla un proveedor lanza ProviderError;
- * `turns` (pasado por referencia) conserva los turnos completados hasta ese momento.
+ * `opts.turns` conserva los turnos completados hasta ese momento.
  */
-export async function runDebate(cfg: DebateConfig, turns: DebateTurn[] = []): Promise<DebateResponse> {
+export async function runDebate(cfg: DebateConfig, opts: RunOptions = {}): Promise<DebateResponse> {
+  const { turns = [], onEvent, cancel } = opts
   const started = Date.now()
   const call = { openai: chatOpenAI, mistral: chatMistral }
   const model = { openai: OPENAI_MODEL(), mistral: MISTRAL_MODEL() }
 
   const inServer = cfg.moderacion === "servidor"
   // En modo "navegador" el servidor no usa Ollama: la comprobación la hace el propio navegador.
-  if (inServer) await checkOllama()
+  if (inServer && !opts.ollamaChecked) await checkOllama()
 
   for (let round = 1; round <= ROUNDS; round++) {
     for (const who of ["openai", "mistral"] as Debater[]) {
       const numero = turns.length + 1
+      onEvent?.({ tipo: "escribiendo", quien: who, numero })
       const texto = await call[who](
         debaterMessages(cfg, who, round, turns),
-        `turno ${numero} (perfil: ${cfg.perfiles[who].id})`
+        `turno ${numero} (perfil: ${cfg.perfiles[who].id})`,
+        cancel
       )
-      turns.push({ numero, quien: who, modelo: model[who], perfil: cfg.perfiles[who].id, texto })
+      const turno: DebateTurn = { numero, quien: who, modelo: model[who], perfil: cfg.perfiles[who].id, texto }
+      turns.push(turno)
+      onEvent?.({ tipo: "turno", turno })
     }
   }
 
   const messages = moderatorMessages(cfg.pregunta, turns)
-  const synthesis = inServer ? await moderateWithOllama(messages) : null
+  if (inServer) onEvent?.({ tipo: "escribiendo", quien: "deepseek" })
+  const synthesis = inServer ? await moderateWithOllama(messages, cancel) : null
   if (!inServer) console.log("[debate] moderación delegada al navegador (Ollama local del usuario)")
 
   return {
     pregunta: cfg.pregunta,
-    perfiles: {
-      openai: { id: cfg.perfiles.openai.id, nombre: cfg.perfiles.openai.nombre },
-      mistral: { id: cfg.perfiles.mistral.id, nombre: cfg.perfiles.mistral.nombre },
-    },
+    perfiles: profileSummary(cfg),
     moderacion: cfg.moderacion,
     turnos: turns,
     moderadora: synthesis && { quien: "deepseek", modelo: OLLAMA_MODEL(), ...synthesis },

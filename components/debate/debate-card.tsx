@@ -9,11 +9,14 @@ import {
   PROFILES,
   ROUNDS,
   type DebateError,
+  type DebateEvent,
   type DebateResponse,
   type DebateTurn,
   type Debater,
   type Moderacion,
+  type ModeratorSynthesis,
 } from "@/lib/profiles"
+import { readNdjson } from "@/lib/ndjson"
 import { MODERATION_ATTEMPTS, parseSynthesis } from "@/lib/moderation"
 import {
   BROWSER_OLLAMA_MODEL,
@@ -60,14 +63,51 @@ function Turn({ t }: { t: DebateTurn }) {
   )
 }
 
+type Speaker = Debater | "deepseek"
+
+const SIDE: Record<Speaker, "left" | "right" | "center"> = {
+  openai: "left",
+  mistral: "right",
+  deepseek: "center",
+}
+
+function speakerInfo(who: Speaker) {
+  return who === "deepseek" ? MODERATOR : DEBATERS[who]
+}
+
+/** Burbuja de "está escribiendo…", en el lado de quien habla. */
+function Typing({ who, preview }: { who: Speaker; preview?: string }) {
+  const p = speakerInfo(who)
+  return (
+    <article className={`neu-bubble ${SIDE[who]} typing`} aria-live="polite">
+      <div className="neu-bubble-head" style={{ color: p.color }}>
+        {p.emoji} {p.nombre}
+        <span className="neu-turn">está escribiendo</span>
+        <span className="dots" aria-hidden>
+          <i />
+          <i />
+          <i />
+        </span>
+      </div>
+      {preview && <pre className="neu-stream">{preview}</pre>}
+    </article>
+  )
+}
+
 export function DebateCard() {
   const [pregunta, setPregunta] = useState("")
   const [perfiles, setPerfiles] = useState<Record<Debater, string>>({
     openai: "optimista",
     mistral: "esceptico",
   })
-  const [result, setResult] = useState<DebateResponse | null>(null)
+  // Estado del chat: se va llenando con cada evento que manda el servidor.
+  const [asked, setAsked] = useState<string | null>(null)
+  const [turns, setTurns] = useState<DebateTurn[]>([])
+  const [typing, setTyping] = useState<Speaker | null>(null)
+  const [moderadora, setModeradora] = useState<ModeratorSynthesis | null>(null)
+  const [moderadaEn, setModeradaEn] = useState<Moderacion | null>(null)
   const [error, setError] = useState<DebateError | null>(null)
+  const [notice, setNotice] = useState("")
   const [running, setRunning] = useState(false)
   const [phase, setPhase] = useState("")
   const [modStream, setModStream] = useState("")
@@ -85,7 +125,7 @@ export function DebateCard() {
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" })
-  }, [result, error, running, modStream])
+  }, [turns, typing, moderadora, error, notice, phase, modStream])
 
   async function startDebate(e: React.FormEvent) {
     e.preventDefault()
@@ -94,8 +134,13 @@ export function DebateCard() {
     abortRef.current = controller
     const { signal } = controller
     setRunning(true)
-    setResult(null)
+    setAsked(null)
+    setTurns([])
+    setTyping(null)
+    setModeradora(null)
+    setModeradaEn(null)
     setError(null)
+    setNotice("")
     setModStream("")
     try {
       // 1. Modo navegador: comprobar Ollama ANTES de gastar saldo en OpenAI y Mistral.
@@ -104,31 +149,49 @@ export function DebateCard() {
         setPhase(`Comprobando Ollama en ${BROWSER_OLLAMA_URL}`)
         await checkOllamaFromBrowser(signal)
       }
+      setPhase("")
 
-      // 2. El servidor valida y coordina el debate OpenAI ↔ Mistral (las keys no salen de allí).
-      setPhase(
-        moderacion === "servidor"
-          ? "El servidor está coordinando el debate (OpenAI ↔ Mistral → DeepSeek)"
-          : "El servidor está coordinando el debate (OpenAI ↔ Mistral)"
-      )
-      const res = await fetch("/api/debate", {
+      // 2. El servidor valida y coordina el debate, y manda cada turno en cuanto está listo.
+      const res = await fetch("/api/debate?stream=1", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pregunta, perfiles, moderacion }),
         signal,
       })
-      const data = await res.json().catch(() => ({ error: `Error ${res.status}` }))
-      if (!res.ok) return setError(data as DebateError)
-      const debate = data as DebateResponse
-      setResult(debate)
+      // Entrada inválida u Ollama caído: el servidor responde un JSON de error normal, sin stream.
+      if (!res.ok || !res.body) {
+        const data = await res.json().catch(() => ({ error: `Error ${res.status}` }))
+        return setError(data as DebateError)
+      }
+
+      let final: DebateResponse | null = null
+      for await (const ev of readNdjson<DebateEvent>(res.body)) {
+        if (ev.tipo === "inicio") {
+          setAsked(ev.pregunta)
+          setModeradaEn(ev.moderacion)
+        } else if (ev.tipo === "escribiendo") {
+          setTyping(ev.quien)
+        } else if (ev.tipo === "turno") {
+          setTyping(null)
+          setTurns((prev) => [...prev, ev.turno])
+        } else if (ev.tipo === "error") {
+          setTyping(null)
+          return setError(ev.error)
+        } else if (ev.tipo === "fin") {
+          final = ev.resultado
+        }
+      }
+      if (!final) throw new Error("La conexión con el servidor se cortó antes de terminar el debate.")
+      setTyping(null)
+      if (final.moderadora) setModeradora(final.moderadora)
 
       // 3. Modo navegador: el navegador envía el diálogo a su Ollama local, en streaming.
-      if (debate.moderadora_pendiente) {
-        setPhase(`DeepSeek (${BROWSER_OLLAMA_MODEL}) está moderando en tu ordenador`)
+      if (final.moderadora_pendiente) {
+        setTyping("deepseek")
         let synthesis
         for (let attempt = 1; ; attempt++) {
           let text = ""
-          for await (const chunk of streamModeration(debate.moderadora_pendiente.messages, signal)) {
+          for await (const chunk of streamModeration(final.moderadora_pendiente.messages, signal)) {
             text += chunk
             setModStream(text)
           }
@@ -139,29 +202,28 @@ export function DebateCard() {
             // JSON cortado o inválido: se reintenta una vez antes de mostrar el error.
             if (attempt >= MODERATION_ATTEMPTS)
               throw new OllamaBrowserError((err as Error).message, "respuesta_invalida")
-            setPhase(`La síntesis llegó incompleta; reintentando (${attempt + 1}/${MODERATION_ATTEMPTS})`)
+            setModStream("")
           }
         }
-        setResult({
-          ...debate,
-          moderadora: { quien: "deepseek", modelo: BROWSER_OLLAMA_MODEL, ...synthesis },
-        })
-        setModStream("")
+        setModeradora({ quien: "deepseek", modelo: BROWSER_OLLAMA_MODEL, ...synthesis })
       }
     } catch (err) {
-      if ((err as Error).name === "AbortError") return
+      if ((err as Error).name === "AbortError") {
+        setNotice("Debate detenido.")
+        return
+      }
       if (err instanceof OllamaBrowserError)
         setError({ error: err.message, fallo: "ollama", tipo: err.tipo })
       else setError({ error: (err as Error).message })
     } finally {
       setRunning(false)
+      setTyping(null)
       setPhase("")
+      setModStream("")
     }
   }
 
-  const turns = error?.turnos_completados?.length
-    ? error.turnos_completados
-    : (result?.turnos ?? [])
+  const shownTurns = turns.length ? turns : (error?.turnos_completados ?? [])
 
   return (
     <main className="neu-page">
@@ -184,8 +246,8 @@ export function DebateCard() {
         </header>
         <div className="neu-gradient-bar" aria-hidden />
 
-        <div ref={scrollRef} className="neu-chat neu-inset">
-          {!turns.length && !running && !error && (
+        <div ref={scrollRef} className="neu-chat neu-inset" aria-live="polite">
+          {!asked && !shownTurns.length && !running && !error && !notice && (
             <p className="neu-empty">
               Elige un perfil para cada participante y escribe una pregunta. OpenAI y Mistral
               debatirán {ROUNDS} rondas y DeepSeek, en local con Ollama, resumirá acuerdos,
@@ -193,43 +255,43 @@ export function DebateCard() {
             </p>
           )}
 
-          {turns.map((t) => (
+          {asked && (
+            <div className="neu-question">
+              <span>Pregunta</span>
+              {asked}
+            </div>
+          )}
+
+          {shownTurns.map((t) => (
             <Turn key={t.numero} t={t} />
           ))}
 
-          {modStream && (
-            <article className="neu-bubble center">
-              <div className="neu-bubble-head" style={{ color: MODERATOR.color }}>
-                {MODERATOR.emoji} {MODERATOR.nombre}
-                <span className="neu-turn">en streaming desde tu Ollama</span>
-              </div>
-              <pre className="neu-stream">{modStream}</pre>
-            </article>
-          )}
+          {typing && <Typing who={typing} preview={typing === "deepseek" ? modStream : undefined} />}
 
-          {result?.moderadora && (
+          {moderadora && (
             <article className="neu-bubble center">
               <div className="neu-bubble-head" style={{ color: MODERATOR.color }}>
                 {MODERATOR.emoji} {MODERATOR.nombre}
                 <span className="neu-turn">
-                  Síntesis · {result.moderadora.modelo} · moderada en el {result.moderacion}
+                  Síntesis · {moderadora.modelo}
+                  {moderadaEn && ` · moderada en el ${moderadaEn}`}
                 </span>
               </div>
               <div className="neu-synthesis">
                 <h3>Acuerdos</h3>
                 <ul>
-                  {result.moderadora.acuerdos.map((a, i) => (
+                  {moderadora.acuerdos.map((a, i) => (
                     <li key={i}>{a}</li>
                   ))}
                 </ul>
                 <h3>Desacuerdos</h3>
                 <ul>
-                  {result.moderadora.desacuerdos.map((a, i) => (
+                  {moderadora.desacuerdos.map((a, i) => (
                     <li key={i}>{a}</li>
                   ))}
                 </ul>
                 <h3>Cuestión abierta</h3>
-                <p>{result.moderadora.cuestion_abierta}</p>
+                <p>{moderadora.cuestion_abierta}</p>
               </div>
             </article>
           )}
@@ -251,7 +313,9 @@ export function DebateCard() {
             </article>
           )}
 
-          {running && (
+          {notice && <p className="neu-notice">{notice}</p>}
+
+          {phase && (
             <div className="neu-typing">
               {phase}
               <span className="dots">

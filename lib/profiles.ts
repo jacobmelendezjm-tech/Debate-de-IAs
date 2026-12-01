@@ -122,3 +122,14 @@ export type DebateError = {
   detalles?: string[]
   turnos_completados?: DebateTurn[]
 }
+
+/**
+ * Eventos de POST /api/debate?stream=1 (NDJSON, uno por línea), para mostrar el debate
+ * como un chat. Sin ?stream=1 el endpoint devuelve el JSON completo (DebateResponse).
+ */
+export type DebateEvent =
+  | { tipo: "inicio"; pregunta: string; perfiles: DebateResponse["perfiles"]; moderacion: Moderacion }
+  | { tipo: "escribiendo"; quien: Debater | "deepseek"; numero?: number }
+  | { tipo: "turno"; turno: DebateTurn }
+  | { tipo: "fin"; resultado: DebateResponse }
+  | { tipo: "error"; error: DebateError }

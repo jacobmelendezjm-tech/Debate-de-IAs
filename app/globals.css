@@ -272,3 +272,14 @@
   .neu-row { flex-direction: column; gap: 12px; }
   .neu-button { padding: 14px 28px; }
 }
+/* Chat turno a turno */
+.neu-question {
+  align-self: center; max-width: 86%; text-align: center; font-weight: 700; font-size: 1rem; line-height: 1.45;
+  padding: 12px 18px; border-radius: 16px; background: rgba(0, 180, 240, 0.08); border: 1px solid rgba(0, 180, 240, 0.25);
+  animation: neu-in 0.35s ease-out;
+}
+.neu-question span { display: block; font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cyan); margin-bottom: 4px; }
+.neu-bubble.typing { padding: 12px 16px; }
+.neu-bubble.typing .neu-bubble-head { margin-bottom: 0; }
+.neu-bubble.typing .neu-stream { margin-top: 8px; max-height: 120px; }
+.neu-notice { align-self: center; font-size: 0.85rem; opacity: 0.6; }

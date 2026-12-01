@@ -10,6 +10,7 @@
  * porque sus API keys no pueden llegar al navegador.
  */
 import { MODERATION_OPTIONS, SYNTHESIS_SCHEMA } from "./moderation"
+import { readNdjson } from "./ndjson"
 import type { ChatMessage } from "./profiles"
 
 // Next.js incrusta las variables NEXT_PUBLIC_* al compilar: hay que escribirlas literalmente.
@@ -110,27 +111,16 @@ export async function* streamReply(
       "error_proveedor"
     )
 
-  const reader = res.body.getReader()
-  const decoder = new TextDecoder()
-  let buffer = ""
-  while (true) {
-    const { value, done } = await reader.read()
-    buffer += decoder.decode(value, { stream: !done })
-    // Procesa solo las líneas completas; la última (incompleta) se queda en el buffer.
-    const lines = buffer.split("\n")
-    buffer = done ? "" : (lines.pop() ?? "")
-    for (const line of lines) {
-      if (!line.trim()) continue
-      let chunk: { message?: { content?: string }; error?: string; done?: boolean }
-      try {
-        chunk = JSON.parse(line)
-      } catch {
-        throw new OllamaBrowserError("Ollama devolvió una línea que no es JSON", "respuesta_invalida")
-      }
+  type Chunk = { message?: { content?: string }; error?: string; done?: boolean }
+  try {
+    for await (const chunk of readNdjson<Chunk>(res.body)) {
       if (chunk.error) throw new OllamaBrowserError(`Ollama: ${chunk.error}`, "error_proveedor")
       if (chunk.message?.content) yield chunk.message.content
     }
-    if (done) break
+  } catch (err) {
+    if (err instanceof SyntaxError)
+      throw new OllamaBrowserError("Ollama devolvió una línea que no es JSON", "respuesta_invalida")
+    throw err
   }
 }
 
