@@ -204,8 +204,8 @@ El proyecto de Vercel (`debate-ia`) **no está conectado a GitHub**: subir cambi
 - **Número de rondas:** `ROUNDS` en el mismo archivo.
 - **Prompts del debate:** [`lib/debate.ts`](lib/debate.ts).
 - **Prompt, esquema y opciones de la moderadora:** [`lib/moderation.ts`](lib/moderation.ts).
-- **Paleta:** las variables `--black`, `--slate`, `--cyan`, `--white` y `--gradient` en [`app/globals.css`](app/globals.css). El shader del fondo usa el mismo degradado.
+- **Paleta:** las variables `--black`, `--slate`, `--cyan`, `--white` y `--gradient` en [`app/globals.css`](app/globals.css). El fondo es un degradado de CSS estático con esos colores.
 
 ## Stack
 
-Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4 y WebGL2 para el fondo.
+Next.js 16 (App Router), React 19, TypeScript, y Tailwind CSS v4.

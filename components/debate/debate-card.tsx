@@ -1,7 +1,6 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import PhosphorBackground from "@/components/ui/phosphor-30"
 import { NeuSelect, type NeuOption } from "@/components/debate/neu-select"
 import {
   DEBATERS,
@@ -227,7 +226,6 @@ export function DebateCard() {
 
   return (
     <main className="neu-page">
-      <PhosphorBackground />
       <section className="neu-card">
         <header className="neu-header">
           <h1>

@@ -107,7 +107,7 @@ Tras el arreglo, 5 de 5 síntesis fueron válidas, en 11–15 s.
 | Cyan | `#00B4F0` | acento |
 | White | `#FFFFFF` | texto |
 
-Se aplica con neumorfismo oscuro. El shader tiñe su intensidad con el degradado Black → Slate → Cyan → White. Colores de los participantes: OpenAI en cian, Mistral en blanco y la moderadora en `#7FD9F7`.
+Se aplica con neumorfismo oscuro. El fondo era un shader WebGL; se sustituyó (2026-12-01) por degradados de CSS estáticos porque llevaba la GPU al 100 %. Colores de los participantes: OpenAI en cian, Mistral en blanco y la moderadora en `#7FD9F7`.
 
 ## 7. Notas
 
