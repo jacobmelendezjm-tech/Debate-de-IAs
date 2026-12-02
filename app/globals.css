@@ -216,7 +216,7 @@
   border: 3px solid var(--orange); border-radius: 50%; color: var(--orange); font-size: 1.7rem; font-weight: 800; transform: rotate(-8deg);
 }
 .poster-vertical {
-  position: absolute; right: 16px; top: 108px; white-space: nowrap; writing-mode: vertical-rl; font-size: 0.8rem; letter-spacing: 0.4em; color: var(--orange-deep);
+  position: absolute; right: 16px; top: 100px; white-space: nowrap; writing-mode: vertical-rl; font-size: 0.75rem; letter-spacing: 0.25em; color: var(--orange-deep);
 }
 .poster-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; border-top: 1px solid rgba(232, 86, 28, 0.35); padding-top: 14px; }
 .poster-foot p { font-family: var(--font-display), sans-serif; font-size: 0.95rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink); }
@@ -228,6 +228,9 @@
   display: flex; flex-direction: column; gap: 14px; padding: 20px; border-radius: 24px; background: var(--paper);
   box-shadow: 9px 9px 18px var(--neu-dark), -9px -9px 18px var(--neu-light);
 }
+/* La configuración va por encima de los bloques siguientes: si no, los luchadores
+   (que vienen después) tapan la lista desplegable de personalidades. */
+.neu-card > .neu-config { z-index: 10; }
 .neu-config { border-left: 6px solid var(--ink); }
 .neu-debate { border-left: 6px solid var(--orange); }
 .neu-section-title {
@@ -433,7 +436,6 @@
 .neu-synthesis-grid ul { list-style: disc; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; line-height: 1.5; }
 .neu-open-question { grid-column: 1 / -1; border-left: 6px solid var(--gold); }
 .neu-open-question p { font-size: 1.05rem; font-weight: 700; line-height: 1.55; }
-.neu-stream { white-space: pre-wrap; word-break: break-word; font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.8rem; color: var(--ink-soft); max-height: 220px; overflow-y: auto; }
 
 /* Indicadores */
 .dots { display: inline-flex; gap: 3px; }

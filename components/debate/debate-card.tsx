@@ -106,7 +106,6 @@ export function DebateCard() {
   const [notice, setNotice] = useState("")
   const [running, setRunning] = useState(false)
   const [phase, setPhase] = useState("")
-  const [modStream, setModStream] = useState("")
 
   // ── Navegación (solo con los datos ya recibidos) ──
   const [filter, setFilter] = useState<Filter>("todos")
@@ -226,7 +225,6 @@ export function DebateCard() {
     setModeradaEn(null)
     setError(null)
     setNotice("")
-    setModStream("")
     setFilter("todos")
     setPos(0)
     setFollow(true)
@@ -291,10 +289,10 @@ export function DebateCard() {
         setTyping("deepseek")
         let synthesis
         for (let attempt = 1; ; attempt++) {
+          // El texto en bruto (JSON a medio escribir) no se muestra: solo el resultado final.
           let text = ""
           for await (const chunk of streamModeration(final.moderadora_pendiente.messages, signal)) {
             text += chunk
-            setModStream(text)
           }
           try {
             synthesis = parseSynthesis(text)
@@ -303,7 +301,6 @@ export function DebateCard() {
             // JSON cortado o inválido: se reintenta una vez antes de mostrar el error.
             if (attempt >= MODERATION_ATTEMPTS)
               throw new OllamaBrowserError((err as Error).message, "respuesta_invalida")
-            setModStream("")
           }
         }
         setModeradora({ quien: "deepseek", modelo: BROWSER_OLLAMA_MODEL, ...synthesis })
@@ -323,7 +320,6 @@ export function DebateCard() {
       setRunning(false)
       setTyping(null)
       setPhase("")
-      setModStream("")
     }
   }
 
@@ -659,17 +655,14 @@ export function DebateCard() {
                 </div>
               </div>
             ) : (
-              <>
-                <p className="neu-status">
-                  <span className="dots" aria-hidden>
-                    <i />
-                    <i />
-                    <i />
-                  </span>
-                  Preparando acuerdos, desacuerdos y una cuestión abierta…
-                </p>
-                {modStream && <pre className="neu-stream">{modStream}</pre>}
-              </>
+              <p className="neu-status">
+                <span className="dots" aria-hidden>
+                  <i />
+                  <i />
+                  <i />
+                </span>
+                DeepSeek está deliberando: acuerdos, desacuerdos y una cuestión abierta…
+              </p>
             )}
           </section>
         )}
