@@ -1,10 +1,13 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
+import type { BoopFaceAction } from "boopface"
 import { NeuSelect, type NeuOption } from "@/components/debate/neu-select"
+import { RobotFace, type FaceGesture, type FaceMood } from "@/components/debate/robot-face"
 import { useTypewriter } from "@/components/debate/use-typewriter"
 import {
   DEBATERS,
+  MAX_QUESTION_LENGTH,
   MODERATOR,
   PROFILES,
   ROUNDS,
@@ -33,8 +36,8 @@ const PROFILE_OPTIONS: NeuOption[] = PROFILES.map((p) => ({
 }))
 
 const MODERATION_OPTIONS_UI: NeuOption[] = [
-  { value: "navegador", label: "Navegador", description: "Tu navegador llama a tu Ollama local" },
-  { value: "servidor", label: "Servidor", description: "El servidor llama a Ollama (OLLAMA_URL)" },
+  { value: "navegador", label: "Navegador", description: "Tu navegador llama a tu Ollama local." },
+  { value: "servidor", label: "Servidor", description: "El servidor llama a Ollama (OLLAMA_URL)." },
 ]
 
 const PART_LABEL: Record<string, string> = {
@@ -44,72 +47,60 @@ const PART_LABEL: Record<string, string> = {
   entrada: "Entrada",
 }
 
+/** Gesto del avatar al elegir cada personalidad. */
+const PERSONALITY_GESTURE: Record<string, BoopFaceAction> = {
+  analitica: "inspect",
+  esceptica: "wary",
+  pragmatica: "affirm",
+  creativa: "wink",
+  empatica: "love",
+  estratega: "think",
+  pedagogica: "bow",
+  conciliadora: "smug-bounce",
+}
+
+/** Aspecto de cada avatar: cabeza oscura y ojos con el color del participante. */
+const FACE_STYLE = {
+  openai: { color: "#0b1822", eyeColor: DEBATERS.openai.color },
+  mistral: { color: "#1b2630", eyeColor: DEBATERS.mistral.color },
+  deepseek: { color: "#0b1822", eyeColor: MODERATOR.color },
+} as const
+
+type Speaker = Debater | "deepseek"
+type Filter = "todos" | Debater
+type DebateRequest = { pregunta: string; perfiles: Record<Debater, string>; moderacion: Moderacion }
+
+const FILTERS: { value: Filter; label: string }[] = [
+  { value: "todos", label: "Todos" },
+  { value: "openai", label: DEBATERS.openai.nombre },
+  { value: "mistral", label: DEBATERS.mistral.nombre },
+]
+
 function profileName(id: string) {
   return PROFILES.find((p) => p.id === id)?.nombre ?? id
 }
 
-function Turn({ t, writing = false }: { t: DebateTurn; writing?: boolean }) {
-  const d = DEBATERS[t.quien]
-  return (
-    <article className={`neu-bubble ${t.quien === "openai" ? "left" : "right"}${writing ? " writing" : ""}`}>
-      <div className="neu-bubble-head" style={{ color: d.color }}>
-        {d.emoji} {d.nombre}
-        <span className="neu-turn">
-          {profileName(t.perfil)} · Turno {t.numero}/{ROUNDS * 2}
-        </span>
-      </div>
-      <p>
-        {/* Mientras se escribe, se quitan los asteriscos de markdown que el texto final ya no lleva. */}
-        {writing ? t.texto.replace(/\*+/g, "") : t.texto}
-        {writing && <span className="neu-caret" aria-hidden />}
-      </p>
-    </article>
-  )
-}
-
-type Speaker = Debater | "deepseek"
-
-const SIDE: Record<Speaker, "left" | "right" | "center"> = {
-  openai: "left",
-  mistral: "right",
-  deepseek: "center",
-}
-
-function speakerInfo(who: Speaker) {
-  return who === "deepseek" ? MODERATOR : DEBATERS[who]
-}
-
-/** Burbuja de "está escribiendo…", en el lado de quien habla. */
-function Typing({ who, preview }: { who: Speaker; preview?: string }) {
-  const p = speakerInfo(who)
-  return (
-    <article className={`neu-bubble ${SIDE[who]} typing`} aria-live="polite">
-      <div className="neu-bubble-head" style={{ color: p.color }}>
-        {p.emoji} {p.nombre}
-        <span className="neu-turn">está escribiendo</span>
-        <span className="dots" aria-hidden>
-          <i />
-          <i />
-          <i />
-        </span>
-      </div>
-      {preview && <pre className="neu-stream">{preview}</pre>}
-    </article>
-  )
+/** Tiempo que la reproducción automática deja cada turno en pantalla, según su longitud. */
+function readingTime(text: string) {
+  return Math.min(14000, Math.max(4000, text.length * 40))
 }
 
 export function DebateCard() {
+  // ── Configuración ──
   const [pregunta, setPregunta] = useState("")
   const [perfiles, setPerfiles] = useState<Record<Debater, string>>({
-    openai: "optimista",
-    mistral: "esceptico",
+    openai: "analitica",
+    mistral: "esceptica",
   })
-  // Estado del chat: se va llenando con cada evento que manda el servidor.
-  const [asked, setAsked] = useState<string | null>(null)
+  // En localhost el servidor llega a Ollama; en Vercel no, así que modera el navegador.
+  const [moderacion, setModeracion] = useState<Moderacion>("navegador")
+
+  // ── Debate recibido ──
+  const [asked, setAsked] = useState<DebateRequest | null>(null)
   const [turns, setTurns] = useState<DebateTurn[]>([])
   const [typing, setTyping] = useState<Speaker | null>(null)
   // Efecto de escritura: los fragmentos se muestran a ritmo de tecleo y cada turno, al
-  // terminar de escribirse, pasa a la lista de mensajes.
+  // terminar de escribirse, pasa a la lista de turnos.
   const typewriter = useTypewriter(useCallback((t: DebateTurn) => setTurns((prev) => [...prev, t]), []))
   const { draft } = typewriter
   const [moderadora, setModeradora] = useState<ModeratorSynthesis | null>(null)
@@ -119,10 +110,20 @@ export function DebateCard() {
   const [running, setRunning] = useState(false)
   const [phase, setPhase] = useState("")
   const [modStream, setModStream] = useState("")
-  // En localhost el servidor llega a Ollama; en Vercel no, así que modera el navegador.
-  const [moderacion, setModeracion] = useState<Moderacion>("navegador")
-  const scrollRef = useRef<HTMLDivElement>(null)
+
+  // ── Navegación (solo con los datos ya recibidos) ──
+  const [filter, setFilter] = useState<Filter>("todos")
+  const [pos, setPos] = useState(0)
+  /** Mientras llega el debate, el visor sigue al último turno hasta que el usuario navega. */
+  const [follow, setFollow] = useState(true)
+  const [playing, setPlaying] = useState(false)
+
+  // ── Avatares ──
+  const [gestures, setGestures] = useState<Partial<Record<Speaker, FaceGesture>>>({})
+  const [doneFace, setDoneFace] = useState(false)
+
   const abortRef = useRef<AbortController | null>(null)
+  const viewerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const local = ["localhost", "127.0.0.1"].includes(window.location.hostname)
@@ -131,18 +132,96 @@ export function DebateCard() {
     return () => abortRef.current?.abort()
   }, [])
 
-  useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" })
-  }, [turns, draft, typing, moderadora, error, notice, phase, modStream])
+  const allTurns = turns.length ? turns : (error?.turnos_completados ?? [])
+  const visible = filter === "todos" ? allTurns : allTurns.filter((t) => t.quien === filter)
+  const last = visible.length - 1
+  const index = follow ? last : Math.min(pos, last)
+  const matches = (who: Speaker | undefined | null) => !!who && (filter === "todos" || who === filter)
+  // En directo, el visor muestra lo que se está escribiendo ahora mismo.
+  const live = running && follow
+  const liveDraft = live && draft && matches(draft.quien) ? draft : null
+  const liveTyping = live && !draft && typing !== "deepseek" && matches(typing) ? (typing as Debater) : null
+  const current = liveDraft || liveTyping ? null : (visible[index] ?? null)
+  const viewedSpeaker: Debater | null = liveDraft?.quien ?? liveTyping ?? current?.quien ?? null
 
-  async function startDebate(e: React.FormEvent) {
+  const currentText = visible[index]?.texto ?? ""
+
+  // Reproducción automática: avanza un turno cada cierto tiempo y se para en el último.
+  useEffect(() => {
+    if (!playing) return
+    if (index >= last) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- fin de la reproducción
+      setPlaying(false)
+      return
+    }
+    const id = window.setTimeout(() => {
+      setFollow(false)
+      setPos(index + 1)
+    }, readingTime(currentText))
+    return () => window.clearTimeout(id)
+  }, [playing, index, last, currentText])
+
+  function goTo(i: number) {
+    setFollow(false)
+    setPos(Math.max(0, Math.min(i, last)))
+  }
+
+  function prev() {
+    setPlaying(false)
+    // Si se está viendo el turno en directo, "Anterior" lleva al último ya completo.
+    goTo(liveDraft || liveTyping ? last : index - 1)
+  }
+
+  function next() {
+    setPlaying(false)
+    if (index >= last && running) setFollow(true)
+    else goTo(index + 1)
+  }
+
+  function togglePlay() {
+    if (playing) return setPlaying(false)
+    if (index >= last) goTo(0)
+    else setFollow(false)
+    setPlaying(true)
+  }
+
+  function changeFilter(f: Filter) {
+    setPlaying(false)
+    setFilter(f)
+    setFollow(running)
+    setPos(0)
+  }
+
+  function onViewerKey(e: React.KeyboardEvent) {
+    if (e.target !== e.currentTarget) return
+    if (e.key === "ArrowLeft" && canPrev) prev()
+    else if (e.key === "ArrowRight" && canNext) next()
+    else return
     e.preventDefault()
-    if (running) return
+  }
+
+  const canPrev = liveDraft || liveTyping ? last >= 0 : index > 0
+  const canNext = index < last || (running && !follow)
+  const canPlay = visible.length > 1
+
+  function choosePersonality(who: Debater, id: string) {
+    setPerfiles((p) => ({ ...p, [who]: id }))
+    setGestures((g) => ({ ...g, [who]: { action: PERSONALITY_GESTURE[id] ?? "affirm", key: Date.now() } }))
+  }
+
+  const trimmed = pregunta.trim()
+  const canSubmit = !running && trimmed.length > 0
+
+  async function run(req: DebateRequest) {
+    // Validación en el cliente: una pregunta vacía no genera ninguna petición.
+    if (running || !req.pregunta.trim()) return
     const controller = new AbortController()
     abortRef.current = controller
     const { signal } = controller
+
+    // Reinicio del debate anterior: turno, filtro y reproducción.
     setRunning(true)
-    setAsked(null)
+    setAsked(req)
     setTurns([])
     typewriter.start()
     setTyping(null)
@@ -151,20 +230,27 @@ export function DebateCard() {
     setError(null)
     setNotice("")
     setModStream("")
+    setFilter("todos")
+    setPos(0)
+    setFollow(true)
+    setPlaying(false)
+    setDoneFace(false)
+    // El campo de texto se desactiva: el foco pasa al visor para seguir con el teclado (← →).
+    requestAnimationFrame(() => viewerRef.current?.focus())
+
     try {
       // 1. Modo navegador: comprobar Ollama ANTES de gastar saldo en OpenAI y Mistral.
-      //    (La pregunta vacía se valida en el servidor, así que solo se comprueba si hay pregunta.)
-      if (moderacion === "navegador" && pregunta.trim()) {
+      if (req.moderacion === "navegador") {
         setPhase(`Comprobando Ollama en ${BROWSER_OLLAMA_URL}`)
         await checkOllamaFromBrowser(signal)
       }
-      setPhase("")
+      setPhase("Preparando el debate")
 
       // 2. El servidor valida y coordina el debate, y manda cada turno en cuanto está listo.
       const res = await fetch("/api/debate?stream=1", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pregunta, perfiles, moderacion }),
+        body: JSON.stringify(req),
         signal,
       })
       // Entrada inválida u Ollama caído: el servidor responde un JSON de error normal, sin stream.
@@ -176,9 +262,10 @@ export function DebateCard() {
       let final: DebateResponse | null = null
       for await (const ev of readNdjson<DebateEvent>(res.body)) {
         if (ev.tipo === "inicio") {
-          setAsked(ev.pregunta)
+          setPhase("")
           setModeradaEn(ev.moderacion)
         } else if (ev.tipo === "escribiendo") {
+          setPhase("")
           setTyping(ev.quien)
         } else if (ev.tipo === "fragmento") {
           setTyping(null)
@@ -196,12 +283,13 @@ export function DebateCard() {
         }
       }
       if (!final) throw new Error("La conexión con el servidor se cortó antes de terminar el debate.")
-      // Espera a que el último mensaje termine de escribirse antes de la síntesis.
+      // Espera a que el último turno termine de escribirse antes de la síntesis.
       await typewriter.drained(signal)
       setTyping(null)
       if (final.moderadora) setModeradora(final.moderadora)
 
       // 3. Modo navegador: el navegador envía el diálogo a su Ollama local, en streaming.
+      //    Mientras tanto, los turnos ya recibidos se pueden recorrer.
       if (final.moderadora_pendiente) {
         setTyping("deepseek")
         let synthesis
@@ -223,14 +311,14 @@ export function DebateCard() {
         }
         setModeradora({ quien: "deepseek", modelo: BROWSER_OLLAMA_MODEL, ...synthesis })
       }
+      setDoneFace(true)
     } catch (err) {
       if ((err as Error).name === "AbortError") {
         typewriter.stop()
-        setNotice("Debate detenido.")
+        setNotice("Debate detenido. Puedes volver a lanzarlo con la misma configuración.")
         return
       }
-      if (err instanceof OllamaBrowserError)
-        setError({ error: err.message, fallo: "ollama", tipo: err.tipo })
+      if (err instanceof OllamaBrowserError) setError({ error: err.message, fallo: "ollama", tipo: err.tipo })
       else setError({ error: (err as Error).message })
     } finally {
       // Apaga el bucle de animación: entre debates no debe consumir nada.
@@ -242,128 +330,77 @@ export function DebateCard() {
     }
   }
 
-  const shownTurns = turns.length ? turns : (error?.turnos_completados ?? [])
+  function onSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!canSubmit) return
+    void run({ pregunta: trimmed, perfiles, moderacion })
+  }
+
+  function retry() {
+    const req = asked
+    if (!req) return
+    // Se conservan la pregunta y las personalidades del intento fallido.
+    setPregunta(req.pregunta)
+    setPerfiles(req.perfiles)
+    setModeracion(req.moderacion)
+    void run(req)
+  }
+
+  // ── Expresión de cada avatar ──
+  const failedPart = error?.fallo === "ollama" ? "deepseek" : error?.fallo
+  function moodOf(who: Speaker): FaceMood {
+    if (failedPart === who) return "failure"
+    if (who === "deepseek") {
+      if (running && typing === "deepseek") return "waiting"
+      return doneFace && moderadora ? "success" : "idle"
+    }
+    if (running) {
+      if (draft?.quien === who) return "speaking"
+      if (typing === who) return "waiting"
+      return "idle"
+    }
+    return playing && viewedSpeaker === who ? "speaking" : "idle"
+  }
+  const activeSpeaker: Speaker | null = running
+    ? (draft?.quien ?? typing ?? null)
+    : viewedSpeaker
+
+  const persona = asked?.perfiles ?? perfiles
+  const status = phase
+    ? `${phase}…`
+    : running && typing === "deepseek"
+      ? "DeepSeek está preparando la conclusión. Ya puedes recorrer los turnos."
+      : running
+        ? "Generando el debate…"
+        : ""
 
   return (
     <main className="neu-page">
-      <section className="neu-card">
+      <section className="neu-card" aria-labelledby="debate-title">
         <header className="neu-header">
-          <h1>
+          <h1 id="debate-title">
             Mesa de debate IA<span className="dot">.</span>
           </h1>
-          <div className="neu-legend">
-            {(Object.keys(DEBATERS) as Debater[]).map((k) => (
-              <span key={k} className="neu-chip" style={{ color: DEBATERS[k].color }}>
-                {DEBATERS[k].emoji} {DEBATERS[k].nombre}
-              </span>
-            ))}
-            <span className="neu-chip" style={{ color: MODERATOR.color }}>
-              {MODERATOR.emoji} {MODERATOR.nombre}
-            </span>
-          </div>
+          <p className="neu-sub">
+            OpenAI y Mistral debaten {ROUNDS} rondas; DeepSeek, en local con Ollama, modera y concluye.
+          </p>
         </header>
         <div className="neu-gradient-bar" aria-hidden />
 
-        <div ref={scrollRef} className="neu-chat neu-inset" aria-live="polite">
-          {!asked && !shownTurns.length && !running && !error && !notice && (
-            <p className="neu-empty">
-              Elige un perfil para cada participante y escribe una pregunta. OpenAI y Mistral
-              debatirán {ROUNDS} rondas y DeepSeek, en local con Ollama, resumirá acuerdos,
-              desacuerdos y una cuestión abierta.
-            </p>
-          )}
-
-          {asked && (
-            <div className="neu-question">
-              <span>Pregunta</span>
-              {asked}
-            </div>
-          )}
-
-          {shownTurns.map((t) => (
-            <Turn key={t.numero} t={t} />
-          ))}
-
-          {draft ? (
-            draft.texto ? (
-              <Turn t={{ ...draft, modelo: "", perfil: perfiles[draft.quien] }} writing />
-            ) : (
-              <Typing who={draft.quien} />
-            )
-          ) : (
-            typing && <Typing who={typing} preview={typing === "deepseek" ? modStream : undefined} />
-          )}
-
-          {moderadora && (
-            <article className="neu-bubble center">
-              <div className="neu-bubble-head" style={{ color: MODERATOR.color }}>
-                {MODERATOR.emoji} {MODERATOR.nombre}
-                <span className="neu-turn">
-                  Síntesis · {moderadora.modelo}
-                  {moderadaEn && ` · moderada en el ${moderadaEn}`}
-                </span>
-              </div>
-              <div className="neu-synthesis">
-                <h3>Acuerdos</h3>
-                <ul>
-                  {moderadora.acuerdos.map((a, i) => (
-                    <li key={i}>{a}</li>
-                  ))}
-                </ul>
-                <h3>Desacuerdos</h3>
-                <ul>
-                  {moderadora.desacuerdos.map((a, i) => (
-                    <li key={i}>{a}</li>
-                  ))}
-                </ul>
-                <h3>Cuestión abierta</h3>
-                <p>{moderadora.cuestion_abierta}</p>
-              </div>
-            </article>
-          )}
-
-          {error && (
-            <article className="neu-bubble center error">
-              <div className="neu-bubble-head">
-                ⚠️ Ha fallado: {PART_LABEL[error.fallo ?? ""] ?? "servidor"}
-                {error.tipo && <span className="neu-turn">{error.tipo}</span>}
-              </div>
-              <p>{error.error}</p>
-              {error.detalles && (
-                <ul className="neu-error-list">
-                  {error.detalles.map((d, i) => (
-                    <li key={i}>{d}</li>
-                  ))}
-                </ul>
-              )}
-            </article>
-          )}
-
-          {notice && <p className="neu-notice">{notice}</p>}
-
-          {phase && (
-            <div className="neu-typing">
-              {phase}
-              <span className="dots">
-                <i />
-                <i />
-                <i />
-              </span>
-            </div>
-          )}
-        </div>
-
-        <form className="neu-form" onSubmit={startDebate}>
+        {/* ── 1. Configuración ── */}
+        <form className="neu-panel neu-config" onSubmit={onSubmit} aria-label="Configuración del debate">
+          <h2 className="neu-section-title">Configuración</h2>
           <div className="neu-selects">
             {(Object.keys(DEBATERS) as Debater[]).map((k) => (
               <NeuSelect
                 key={k}
-                label={DEBATERS[k].nombre}
+                label={`${DEBATERS[k].nombre} · personalidad`}
                 color={DEBATERS[k].color}
                 value={perfiles[k]}
                 disabled={running}
                 options={PROFILE_OPTIONS}
-                onChange={(v) => setPerfiles((p) => ({ ...p, [k]: v }))}
+                onChange={(v) => choosePersonality(k, v)}
+                showDescription
               />
             ))}
             <NeuSelect
@@ -373,29 +410,291 @@ export function DebateCard() {
               disabled={running}
               options={MODERATION_OPTIONS_UI}
               onChange={(v) => setModeracion(v as Moderacion)}
+              showDescription
             />
           </div>
           <div className="neu-row">
+            <label htmlFor="pregunta" className="sr-only">
+              Pregunta del debate
+            </label>
             <input
+              id="pregunta"
               className="neu-input"
               value={pregunta}
               onChange={(e) => setPregunta(e.target.value)}
-              placeholder="¿La IA reemplazará a los programadores?"
+              placeholder="¿Debería prohibirse el uso de IA en las pruebas prácticas de programación?"
+              maxLength={MAX_QUESTION_LENGTH}
               disabled={running}
+              aria-describedby="pregunta-ayuda"
             />
-            {/* El botón no se desactiva con la pregunta vacía: la validación la hace el servidor. */}
+            {/* Claves distintas: si React reutilizara el nodo, el clic en "Detener" acabaría
+                enviando el formulario (el botón ya sería type="submit") y relanzaría el debate. */}
             {running ? (
-              <button className="neu-button" type="button" onClick={() => abortRef.current?.abort()}>
+              <button key="stop" className="neu-button" type="button" onClick={() => abortRef.current?.abort()}>
                 Detener
               </button>
             ) : (
-              <button className="neu-button" type="submit">
+              <button key="start" className="neu-button" type="submit" disabled={!canSubmit}>
                 Debatir
               </button>
             )}
           </div>
+          <p id="pregunta-ayuda" className="neu-hint">
+            {running
+              ? "El envío está desactivado mientras se genera el debate."
+              : trimmed
+                ? "Pulsa Enter o «Debatir» para empezar."
+                : "Escribe una pregunta para activar «Debatir»."}
+          </p>
         </form>
+
+        {/* ── Avatares de los participantes ── */}
+        <div className="neu-stage" aria-label="Participantes">
+          {(["openai", "deepseek", "mistral"] as Speaker[]).map((who) => {
+            const info = who === "deepseek" ? MODERATOR : DEBATERS[who]
+            return (
+              <figure key={who} className={`neu-avatar${activeSpeaker === who ? " on" : ""}`}>
+                <div className="neu-avatar-face">
+                  <RobotFace
+                    mood={moodOf(who)}
+                    gesture={gestures[who]}
+                    color={FACE_STYLE[who].color}
+                    eyeColor={FACE_STYLE[who].eyeColor}
+                  />
+                </div>
+                <figcaption>
+                  <span className="neu-avatar-name" style={{ color: info.color }}>
+                    {who === "deepseek" ? "DeepSeek" : info.nombre}
+                  </span>
+                  <span className="neu-avatar-role">
+                    {who === "deepseek" ? "Moderadora" : profileName(persona[who])}
+                  </span>
+                </figcaption>
+              </figure>
+            )
+          })}
+        </div>
+
+        {/* ── 2. Intervenciones ── */}
+        <section className="neu-panel neu-debate" aria-labelledby="intervenciones-title">
+          <div className="neu-toolbar">
+            <h2 id="intervenciones-title" className="neu-section-title">
+              Intervenciones
+            </h2>
+            <div className="neu-filter" role="group" aria-label="Filtrar por participante">
+              {FILTERS.map((f) => (
+                <button
+                  key={f.value}
+                  type="button"
+                  className="neu-pill"
+                  aria-pressed={filter === f.value}
+                  onClick={() => changeFilter(f.value)}
+                  disabled={!allTurns.length && !running}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {asked && (
+            <p className="neu-question">
+              <span>Pregunta</span>
+              {asked.pregunta}
+            </p>
+          )}
+
+          <div
+            ref={viewerRef}
+            className="neu-viewer neu-inset"
+            tabIndex={0}
+            onKeyDown={onViewerKey}
+            aria-label="Turno actual. Usa las flechas izquierda y derecha para navegar."
+          >
+            {current ? (
+              <TurnView key={current.numero} t={current} />
+            ) : liveDraft ? (
+              <TurnView
+                t={{ ...liveDraft, modelo: "", perfil: persona[liveDraft.quien] }}
+                writing
+              />
+            ) : liveTyping ? (
+              <TypingView who={liveTyping} perfil={persona[liveTyping]} />
+            ) : running ? (
+              <div className="neu-empty">
+                <span className="dots" aria-hidden>
+                  <i />
+                  <i />
+                  <i />
+                </span>
+                {filter === "todos" ? "Esperando la primera intervención…" : "Este participante aún no ha hablado."}
+              </div>
+            ) : asked ? (
+              <p className="neu-empty">No hay intervenciones que mostrar en este debate.</p>
+            ) : (
+              <p className="neu-empty">
+                Elige una personalidad para OpenAI y otra para Mistral, escribe una pregunta y pulsa
+                «Debatir». Después podrás recorrer el debate turno a turno.
+              </p>
+            )}
+          </div>
+
+          <div className="neu-pager">
+            <button type="button" className="neu-soft" onClick={prev} disabled={!canPrev}>
+              <span aria-hidden>←</span> Anterior
+            </button>
+            <p className="neu-counter" aria-live="polite">
+              {liveDraft || liveTyping
+                ? `En directo · ${visible.length} ${visible.length === 1 ? "turno recibido" : "turnos recibidos"}`
+                : visible.length
+                  ? `Turno ${index + 1} de ${visible.length}`
+                  : "Turno 0 de 0"}
+            </p>
+            <button type="button" className="neu-soft" onClick={next} disabled={!canNext}>
+              Siguiente <span aria-hidden>→</span>
+            </button>
+            <button
+              type="button"
+              className="neu-soft neu-play"
+              onClick={togglePlay}
+              disabled={!canPlay}
+              aria-pressed={playing}
+            >
+              {playing ? "❚❚ Pausar" : "▶ Reproducir"}
+            </button>
+          </div>
+
+          {(status || notice) && (
+            <p className="neu-status" role="status">
+              {status && (
+                <span className="dots" aria-hidden>
+                  <i />
+                  <i />
+                  <i />
+                </span>
+              )}
+              {status || notice}
+            </p>
+          )}
+
+          {error && (
+            <div className="neu-error" role="alert">
+              <p className="neu-error-head">
+                ⚠️ Ha fallado: {PART_LABEL[error.fallo ?? ""] ?? "servidor"}
+                {error.tipo && <span className="neu-turn"> · {error.tipo}</span>}
+              </p>
+              <p>{error.error}</p>
+              {error.detalles && (
+                <ul className="neu-error-list">
+                  {error.detalles.map((d, i) => (
+                    <li key={i}>{d}</li>
+                  ))}
+                </ul>
+              )}
+              {asked && (
+                <button type="button" className="neu-button neu-retry" onClick={retry} disabled={running}>
+                  Reintentar
+                </button>
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* ── 3. Síntesis de la moderadora ── */}
+        {(moderadora || (running && typing === "deepseek")) && (
+          <section className="neu-synthesis-panel" aria-labelledby="sintesis-title" aria-busy={!moderadora}>
+            <h2 id="sintesis-title" className="neu-synthesis-title">
+              <span style={{ color: MODERATOR.color }}>DeepSeek</span> · Conclusión de la moderadora
+              {moderadora && (
+                <span className="neu-turn">
+                  {" "}
+                  · {moderadora.modelo}
+                  {moderadaEn && ` · en el ${moderadaEn}`}
+                </span>
+              )}
+            </h2>
+            {moderadora ? (
+              <div className="neu-synthesis-grid">
+                <div>
+                  <h3>Acuerdos</h3>
+                  <ul>
+                    {moderadora.acuerdos.map((a, i) => (
+                      <li key={i}>{a}</li>
+                    ))}
+                  </ul>
+                </div>
+                <div>
+                  <h3>Desacuerdos</h3>
+                  <ul>
+                    {moderadora.desacuerdos.map((a, i) => (
+                      <li key={i}>{a}</li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="neu-open-question">
+                  <h3>Cuestión abierta</h3>
+                  <p>{moderadora.cuestion_abierta}</p>
+                </div>
+              </div>
+            ) : (
+              <>
+                <p className="neu-status">
+                  <span className="dots" aria-hidden>
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                  Preparando acuerdos, desacuerdos y una cuestión abierta…
+                </p>
+                {modStream && <pre className="neu-stream">{modStream}</pre>}
+              </>
+            )}
+          </section>
+        )}
       </section>
     </main>
+  )
+}
+
+function TurnView({ t, writing = false }: { t: DebateTurn; writing?: boolean }) {
+  const d = DEBATERS[t.quien]
+  return (
+    <article className={`neu-turn-card ${t.quien}${writing ? " writing" : ""}`}>
+      <header className="neu-turn-head">
+        <span className="neu-speaker" style={{ color: d.color }}>
+          {d.nombre}
+        </span>
+        <span className="neu-tag">{profileName(t.perfil)}</span>
+        <span className="neu-turn">
+          Turno {t.numero} de {ROUNDS * 2} del debate
+          {writing && " · escribiendo"}
+        </span>
+      </header>
+      <p>
+        {/* Mientras se escribe, se quitan los asteriscos de markdown que el texto final ya no lleva. */}
+        {writing ? t.texto.replace(/\*+/g, "") : t.texto}
+        {writing && <span className="neu-caret" aria-hidden />}
+      </p>
+    </article>
+  )
+}
+
+function TypingView({ who, perfil }: { who: Debater; perfil: string }) {
+  const d = DEBATERS[who]
+  return (
+    <article className={`neu-turn-card ${who}`}>
+      <header className="neu-turn-head">
+        <span className="neu-speaker" style={{ color: d.color }}>
+          {d.nombre}
+        </span>
+        <span className="neu-tag">{profileName(perfil)}</span>
+        <span className="neu-turn">está pensando</span>
+        <span className="dots" aria-hidden>
+          <i />
+          <i />
+          <i />
+        </span>
+      </header>
+    </article>
   )
 }

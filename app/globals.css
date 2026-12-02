@@ -139,11 +139,10 @@
   --neu-dark: rgba(0, 0, 0, 0.55);
   --neu-light: rgba(255, 255, 255, 0.06);
   --neu-text: var(--white);
-  width: 100vw;
-  height: 100vh;
+  min-height: 100vh;
   display: flex;
   justify-content: center;
-  align-items: center;
+  align-items: flex-start;
   /* Fondo estático con la paleta (sin shader ni animación: no usa la GPU de forma continua) */
   background:
     radial-gradient(60% 50% at 15% 10%, rgba(0, 180, 240, 0.16), transparent 70%),
@@ -151,13 +150,11 @@
     radial-gradient(40% 35% at 85% 15%, rgba(255, 255, 255, 0.05), transparent 70%),
     linear-gradient(160deg, var(--black) 0%, var(--slate) 55%, var(--black) 100%);
   color: var(--neu-text);
-  padding: 24px;
-  overflow: hidden;
+  padding: 32px 24px;
   position: relative;
 }
 .neu-card {
-  width: min(820px, 100%);
-  height: min(780px, 100%);
+  width: min(880px, 100%);
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -183,7 +180,7 @@
   box-shadow: 4px 4px 8px var(--neu-dark), -4px -4px 8px var(--neu-light);
 }
 .neu-chat { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
-.neu-empty { margin: auto; max-width: 420px; text-align: center; opacity: 0.6; line-height: 1.6; }
+.neu-empty { margin: auto; max-width: 440px; text-align: center; color: rgba(255, 255, 255, 0.72); line-height: 1.6; display: flex; align-items: center; justify-content: center; gap: 8px; }
 .neu-bubble {
   max-width: 78%; padding: 14px 18px; border-radius: 20px; background: var(--neu-bg);
   box-shadow: 6px 6px 12px var(--neu-dark), -6px -6px 12px var(--neu-light);
@@ -195,7 +192,7 @@
 .neu-bubble.error { color: #ff7a7a; border-color: rgba(255, 122, 122, 0.4); }
 .neu-bubble p { white-space: pre-wrap; }
 .neu-bubble-head { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; font-weight: 700; margin-bottom: 6px; }
-.neu-turn { font-weight: 500; color: var(--neu-text); opacity: 0.55; }
+.neu-turn { font-weight: 500; color: rgba(255, 255, 255, 0.7); }
 .neu-typing { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; font-weight: 600; }
 .dots { display: inline-flex; gap: 3px; }
 .dots i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; animation: neu-dot 1s infinite; }
@@ -221,7 +218,10 @@
 .neu-button:active:not(:disabled) {
   box-shadow: inset 4px 4px 8px var(--neu-dark), inset -4px -4px 8px var(--neu-light);
 }
-.neu-button:disabled { opacity: 0.5; cursor: not-allowed; }
+.neu-button:disabled {
+  cursor: not-allowed; color: rgba(255, 255, 255, 0.45); background: var(--neu-bg);
+  box-shadow: inset 3px 3px 6px var(--neu-dark), inset -3px -3px 6px var(--neu-light);
+}
 @keyframes neu-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes neu-dot { 0%, 100% { opacity: 0.3; } 50% { opacity: 1; } }
 /* Selectores (desplegables propios: components/debate/neu-select.tsx) */
@@ -248,14 +248,16 @@
 .neu-dd-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .neu-dd-chevron { width: 16px; height: 16px; flex: none; color: var(--cyan); transition: transform 0.2s ease; }
 .neu-dd-trigger.open .neu-dd-chevron { transform: rotate(180deg); }
-/* La lista se abre hacia arriba: el formulario está al pie de la tarjeta. */
+/* La lista se abre hacia abajo: la configuración está arriba de la tarjeta. */
+.neu-dd-anchor { position: relative; display: flex; }
 .neu-dd-list {
-  position: absolute; z-index: 20; right: 0; bottom: calc(100% + 10px); min-width: max(100%, 260px);
+  position: absolute; z-index: 20; left: 0; top: calc(100% + 10px); min-width: max(100%, 280px);
+  max-height: min(380px, 60vh); overflow-y: auto;
   margin: 0; padding: 6px; list-style: none; outline: none; border-radius: 16px;
   background: linear-gradient(180deg, #13222f, var(--slate));
   border: 1px solid rgba(0, 180, 240, 0.22);
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  animation: neu-dd-in 0.16s ease-out; transform-origin: bottom center;
+  animation: neu-dd-in 0.16s ease-out; transform-origin: top center;
 }
 .neu-dd-option {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -266,9 +268,9 @@
 .neu-dd-option.selected .neu-dd-option-label { color: var(--cyan); }
 .neu-dd-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .neu-dd-option-label { font-size: 0.9rem; font-weight: 600; }
-.neu-dd-desc { font-size: 0.75rem; color: rgba(255, 255, 255, 0.5); }
+.neu-dd-desc { font-size: 0.75rem; color: rgba(255, 255, 255, 0.68); }
 .neu-dd-check { width: 16px; height: 16px; flex: none; color: var(--cyan); }
-@keyframes neu-dd-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes neu-dd-in { from { opacity: 0; transform: translateY(-6px) scale(0.98); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .neu-dd-list { animation: none; } .neu-dd-chevron { transition: none; } }
 /* Móvil: el botón baja debajo del campo de texto */
 @media (max-width: 560px) {
@@ -296,3 +298,120 @@
 @keyframes neu-caret { 50% { opacity: 0; } }
 .neu-bubble.writing { animation: none; }
 @media (prefers-reduced-motion: reduce) { .neu-caret { animation: none; } }
+
+/* ───────── 0614: debate navegable ───────── */
+.neu-sub { width: 100%; font-size: 0.9rem; color: rgba(255, 255, 255, 0.72); }
+.neu-section-title { font-size: 0.75rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: rgba(255, 255, 255, 0.78); }
+/* Tres zonas distintas: configuración (relieve suave), intervenciones (relieve + hueco) y síntesis (acento). */
+.neu-panel {
+  display: flex; flex-direction: column; gap: 14px; padding: 20px; border-radius: 24px; background: var(--neu-bg);
+  box-shadow: 8px 8px 16px var(--neu-dark), -8px -8px 16px var(--neu-light);
+}
+.neu-config { background: linear-gradient(145deg, #102030, #0c1720); }
+.neu-dd-help { font-size: 0.78rem; line-height: 1.4; color: rgba(255, 255, 255, 0.72); padding: 0 4px; min-height: 2.2em; }
+.neu-hint { font-size: 0.78rem; color: rgba(255, 255, 255, 0.66); padding-left: 6px; }
+.neu-input:focus { outline: none; }
+.neu-input:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+
+/* Avatares BoopFace */
+.neu-stage { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.neu-avatar {
+  display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 8px 12px; border-radius: 22px;
+  background: var(--neu-bg); border: 1px solid transparent; transition: box-shadow 0.25s, border-color 0.25s;
+  box-shadow: inset 4px 4px 8px var(--neu-dark), inset -4px -4px 8px var(--neu-light);
+}
+.neu-avatar.on { border-color: rgba(0, 180, 240, 0.45); box-shadow: 6px 6px 14px var(--neu-dark), -6px -6px 14px var(--neu-light); }
+.neu-avatar-face { width: 76px; height: 76px; display: grid; place-items: center; }
+.neu-avatar figcaption { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
+.neu-avatar-name { font-size: 0.85rem; font-weight: 800; }
+.neu-avatar-role { font-size: 0.75rem; color: rgba(255, 255, 255, 0.72); }
+
+/* Barra del visor: título + filtro */
+.neu-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.neu-filter { display: inline-flex; gap: 6px; padding: 5px; border-radius: 999px; box-shadow: inset 3px 3px 7px var(--neu-dark), inset -3px -3px 7px var(--neu-light); }
+.neu-pill {
+  border: none; padding: 7px 14px; border-radius: 999px; font-size: 0.82rem; font-weight: 700; cursor: pointer;
+  color: rgba(255, 255, 255, 0.8); background: transparent; transition: background 0.15s, box-shadow 0.15s, color 0.15s;
+}
+.neu-pill[aria-pressed="true"] { color: var(--black); background: var(--cyan); box-shadow: 3px 3px 6px var(--neu-dark), -2px -2px 5px var(--neu-light); }
+.neu-pill:hover:not(:disabled):not([aria-pressed="true"]) { color: var(--white); background: rgba(0, 180, 240, 0.12); }
+.neu-pill:disabled { color: rgba(255, 255, 255, 0.35); cursor: not-allowed; }
+
+.neu-question { align-self: stretch; max-width: none; }
+.neu-viewer { min-height: 190px; padding: 20px; display: flex; flex-direction: column; justify-content: center; outline: none; }
+.neu-turn-card { animation: neu-in 0.3s ease-out; border-left: 4px solid var(--cyan); padding-left: 16px; }
+.neu-turn-card.mistral { border-left-color: var(--white); }
+.neu-turn-card.writing { animation: none; }
+.neu-turn-card p { white-space: pre-wrap; line-height: 1.65; font-size: 1rem; }
+.neu-turn-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 0.82rem; }
+.neu-speaker { font-weight: 800; font-size: 0.95rem; }
+.neu-tag {
+  font-size: 0.72rem; font-weight: 700; padding: 3px 10px; border-radius: 999px; color: var(--white);
+  background: rgba(0, 180, 240, 0.14); border: 1px solid rgba(0, 180, 240, 0.35);
+}
+
+/* Anterior · contador · Siguiente · Reproducir */
+.neu-pager { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 12px; }
+.neu-counter { text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; }
+.neu-soft {
+  border: 1px solid transparent; padding: 10px 16px; border-radius: 14px; font-weight: 700; font-size: 0.88rem; cursor: pointer;
+  color: var(--white); background: var(--neu-bg); white-space: nowrap;
+  box-shadow: 5px 5px 10px var(--neu-dark), -5px -5px 10px var(--neu-light); transition: box-shadow 0.15s, transform 0.15s, color 0.15s;
+}
+.neu-soft:hover:not(:disabled) { color: var(--cyan); }
+.neu-soft:active:not(:disabled), .neu-soft[aria-pressed="true"] {
+  color: var(--cyan); box-shadow: inset 4px 4px 8px var(--neu-dark), inset -4px -4px 8px var(--neu-light);
+}
+/* Desactivado: plano, sin relieve y con el texto atenuado (se distingue del activo sin depender del color). */
+.neu-soft:disabled { cursor: not-allowed; color: rgba(255, 255, 255, 0.38); box-shadow: none; border-color: rgba(255, 255, 255, 0.08); }
+
+.neu-status { display: flex; align-items: center; gap: 8px; font-size: 0.88rem; color: rgba(255, 255, 255, 0.82); }
+.neu-error {
+  display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-radius: 18px; color: #ffb0b0;
+  border: 1px solid rgba(255, 122, 122, 0.45); background: rgba(255, 122, 122, 0.06);
+}
+.neu-error-head { font-weight: 800; }
+.neu-retry { align-self: flex-start; padding: 10px 22px; }
+
+/* Síntesis destacada */
+.neu-synthesis-panel {
+  display: flex; flex-direction: column; gap: 14px; padding: 22px; border-radius: 24px;
+  background: linear-gradient(150deg, rgba(127, 217, 247, 0.12), rgba(0, 180, 240, 0.04) 45%, var(--slate));
+  border: 1px solid rgba(127, 217, 247, 0.5);
+  box-shadow: 10px 10px 22px var(--neu-dark), -8px -8px 18px var(--neu-light), 0 0 30px rgba(0, 180, 240, 0.12);
+  animation: neu-in 0.4s ease-out;
+}
+.neu-synthesis-title { font-size: 1.05rem; font-weight: 800; }
+.neu-synthesis-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.neu-synthesis-grid > div {
+  padding: 14px 16px; border-radius: 18px; background: var(--neu-bg);
+  box-shadow: inset 4px 4px 8px var(--neu-dark), inset -4px -4px 8px var(--neu-light);
+}
+.neu-synthesis-grid h3 { font-size: 0.75rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #7fd9f7; margin-bottom: 8px; }
+.neu-synthesis-grid ul { list-style: disc; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; line-height: 1.5; }
+.neu-open-question { grid-column: 1 / -1; }
+.neu-open-question p { font-size: 1.02rem; font-weight: 600; line-height: 1.55; }
+
+/* Foco de teclado visible en todos los controles */
+.neu-pill:focus-visible, .neu-soft:focus-visible, .neu-viewer:focus-visible, .neu-retry:focus-visible {
+  outline: 2px solid var(--cyan); outline-offset: 3px;
+}
+.neu-dd-list:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+
+@media (max-width: 640px) {
+  .neu-page { padding: 12px 10px; }
+  .neu-card { padding: 16px; border-radius: 24px; gap: 16px; }
+  .neu-panel { padding: 14px; }
+  .neu-header h1 { font-size: 1.35rem; }
+  .neu-stage { gap: 8px; }
+  .neu-avatar { padding: 10px 4px; }
+  .neu-pager { grid-template-columns: 1fr 1fr; }
+  .neu-counter { grid-column: 1 / -1; grid-row: 1; }
+  .neu-play { grid-column: 1 / -1; }
+  .neu-synthesis-grid { grid-template-columns: 1fr; }
+  .neu-toolbar { flex-direction: column; align-items: flex-start; }
+  .neu-filter { width: 100%; justify-content: space-between; }
+  .neu-pill { flex: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .neu-turn-card, .neu-synthesis-panel { animation: none; } }
+.neu-pill[aria-pressed="true"]:disabled { color: rgba(5, 8, 11, 0.7); background: rgba(0, 180, 240, 0.45); box-shadow: none; }

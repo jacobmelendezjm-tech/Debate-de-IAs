@@ -14,6 +14,12 @@ Este documento explica qué es el proyecto, cómo está construido y por qué se
 
   Las pruebas que se piden son: debate completo con registro, personalidades, entrada inválida y Ollama no disponible. La entrega es un enlace de Vercel.
 
+- **0614 · Debate navegable (versión actual).** Se amplía la misma tarjeta:
+  1. Dos selectores independientes con las 8 personalidades de la consigna (sustituyen a los 5 perfiles antiguos `optimista`, `esceptico`…) y la descripción de la elegida visible.
+  2. Validación en el cliente (la pregunta vacía no genera petición), estado de carga, «Reintentar» con la misma configuración, visor turno a turno con Anterior/Siguiente, «Turno X de N», filtro por participante, Reproducir/Pausar, síntesis destacada y reinicio al iniciar otro debate.
+  3. Diseño neumórfico con tres zonas diferenciadas, foco visible y botones desactivados planos.
+  4. Avatares de BoopFace (`boopface/lite`), a petición del usuario.
+
 ## 2. Estructura
 
 ```
@@ -23,7 +29,8 @@ lib/debate.ts             → validateConfig() y runDebate(): prompts y orquesta
 lib/providers.ts          → fetch a OpenAI, Mistral y Ollama, timeouts, ProviderError y logs. Solo servidor.
 lib/moderation.ts         → prompt, esquema, opciones y parseSynthesis de la moderadora (servidor + navegador).
 lib/stream-reply.ts       → Ollama DESDE EL NAVEGADOR: checkOllamaFromBrowser, streamReply (NDJSON), streamModeration.
-components/debate/debate-card.tsx → UI: selectores de perfil y de moderación, /api/debate y la síntesis (en streaming en modo navegador).
+components/debate/debate-card.tsx → UI: configuración, visor turno a turno (filtro, reproducción), reintento y síntesis.
+components/debate/robot-face.tsx  → avatar BoopFace (Web Component, import dinámico solo en el navegador).
 pruebas/                  → cuerpos JSON de las pruebas y resultados/ con las evidencias.
 ```
 
@@ -58,7 +65,9 @@ La respuesta de error incluye `turnos_completados`.
 - **Se quitó la alternativa de la API de DeepSeek.** La consigna exige Ollama, y esa alternativa invalidaba la prueba de "Ollama no disponible".
 - **En Vercel, Ollama solo es accesible con un túnel** (`cloudflared`) cuya URL se pone en `OLLAMA_URL`. Sin túnel, el endpoint responde 503 `fallo:"ollama"`, que es un error controlado.
 - **`num_ctx: 8192`.** Con el contexto por defecto (131k), `deepseek-r1:8b` se queda sin memoria. Se envía `think:false` y además se borran los bloques `<think>`.
-- **El botón "Debatir" no se desactiva con la pregunta vacía,** para que la validación del servidor se pueda ver también desde la UI.
+- **Desde 0614, "Debatir" SÍ se desactiva con la pregunta vacía:** la consigna pide que no se genere la petición. La validación del servidor sigue y se prueba con curl (`pruebas/pregunta-vacia.json`).
+- **Botones Debatir/Detener con `key` distinta.** Si React reutiliza el mismo `<button>`, al pulsar Detener el nodo pasa a `type="submit"` antes de acabar el clic y el formulario relanza el debate (fallo que ya existía en 0613; corregido el 2026-12-02).
+- **Navegación solo con datos recibidos.** El visor sigue el turno en directo (`follow`) hasta que el usuario navega; filtro y turno se reinician con cada debate.
 - **Logs** con el prefijo `[debate]`: parte, modelo, turno, estado y duración. Nunca cabeceras ni claves.
 
 ## 5. Verificado (2026-12-01)

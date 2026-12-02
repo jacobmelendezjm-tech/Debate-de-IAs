@@ -79,7 +79,7 @@ function rivalOf(who: Debater): Debater {
 function systemPrompt(who: Debater, profile: Profile) {
   return (
     `Participas en un debate como ${DEBATERS[who].nombre} contra ${DEBATERS[rivalOf(who)].nombre}. ` +
-    `Tu perfil es "${profile.nombre}". ${profile.instrucciones} ` +
+    `${profile.instrucciones} ` +
     "Responde SIEMPRE en español, en 2 a 4 frases, sin listas, sin encabezados " +
     "y sin escribir tu nombre al principio."
   )

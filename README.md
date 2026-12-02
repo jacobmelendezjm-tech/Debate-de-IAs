@@ -37,12 +37,12 @@ Devuelve el catálogo de perfiles válidos.
 ### `POST /api/debate`
 
 ```json
-{ "pregunta": "¿Debería prohibirse el móvil en los institutos?",
-  "perfiles": { "openai": "optimista", "mistral": "esceptico" },
+{ "pregunta": "¿Debería prohibirse el uso de IA en las pruebas prácticas de programación?",
+  "perfiles": { "openai": "analitica", "mistral": "esceptica" },
   "moderacion": "servidor" }
 ```
 
-- **Perfiles válidos:** `optimista`, `esceptico`, `pragmatico`, `filosofo` y `provocador`.
+- **Personalidades válidas:** `analitica`, `esceptica`, `pragmatica`, `creativa`, `empatica`, `estratega`, `pedagogica` y `conciliadora`. Cada `id` aplica sus instrucciones al mensaje `system` de ese participante.
 - **`moderacion`** es opcional:
   - `"servidor"` (por defecto): el servidor envía el diálogo a Ollama (`OLLAMA_URL`) y devuelve la síntesis.
   - `"navegador"`: el servidor devuelve `moderadora: null` y `moderadora_pendiente.messages`, y es el navegador quien llama a su Ollama. Ver [Ollama con la app de Vercel](#ollama-con-la-app-de-vercel).
@@ -52,10 +52,10 @@ Devuelve el catálogo de perfiles válidos.
 ```json
 {
   "pregunta": "...",
-  "perfiles": { "openai": { "id": "optimista", "nombre": "Optimista tecnológico" }, "mistral": { "...": "..." } },
+  "perfiles": { "openai": { "id": "analitica", "nombre": "Analítica" }, "mistral": { "...": "..." } },
   "turnos": [
-    { "numero": 1, "quien": "openai",  "modelo": "gpt-4o-mini",          "perfil": "optimista", "texto": "..." },
-    { "numero": 2, "quien": "mistral", "modelo": "mistral-small-latest", "perfil": "esceptico", "texto": "..." }
+    { "numero": 1, "quien": "openai",  "modelo": "gpt-4o-mini",          "perfil": "analitica", "texto": "..." },
+    { "numero": 2, "quien": "mistral", "modelo": "mistral-small-latest", "perfil": "esceptica", "texto": "..." }
   ],
   "moderadora": {
     "quien": "deepseek", "modelo": "deepseek-r1:8b",
@@ -88,6 +88,17 @@ Los errores incluyen `turnos_completados` con lo que se generó antes del fallo.
 5. **Tiempo de espera.** Cada llamada usa `AbortSignal.timeout`: 30 s para OpenAI y Mistral, 120 s para Ollama. Se puede cambiar en el entorno.
 6. **Registro.** Cada llamada deja una línea en la consola del servidor con la parte, el modelo, el turno, el estado HTTP y la duración. Nunca se registran cabeceras ni claves.
 
+## La tarjeta (0614): personalidades, navegación y diseño
+
+- **Personalidades.** Dos selectores independientes (OpenAI y Mistral) con las 8 personalidades de la consigna. Bajo cada selector se ve la descripción de la elegida, y la lista muestra la de todas.
+- **Validación.** Con la pregunta vacía o solo con espacios, «Debatir» está desactivado y no se hace ninguna petición. Durante el debate el envío también se desactiva.
+- **Espera y reintento.** Hay un estado de carga y, si algo falla, el botón «Reintentar» relanza la misma pregunta con las mismas personalidades. Los turnos se pueden recorrer mientras DeepSeek prepara la conclusión.
+- **Navegación.** «Anterior», «Siguiente», el contador «Turno X de N» y un filtro por participante (Todos, OpenAI, Mistral), todo con los datos ya recibidos. Con el foco en el visor también se navega con ← y →. Cada intervención muestra quién habla y su personalidad.
+- **Reproducir / Pausar.** Avanza solo, deja cada turno en pantalla según su longitud y se para en el último turno o al iniciar otro debate.
+- **Cierre y reinicio.** La síntesis de la moderadora va en un panel destacado (acuerdos, desacuerdos y cuestión abierta). Al iniciar otro debate se reinician el turno, el filtro y la reproducción.
+- **Avatares con [BoopFace](https://boopface.com)** (`npm install boopface`, versión *lite*, en [`components/debate/robot-face.tsx`](components/debate/robot-face.tsx)). Cada participante tiene un robot: espera mientras piensa, «habla» mientras escribe, la moderadora sonríe al terminar y quien falla agacha la cabeza. Al elegir una personalidad, su robot hace un gesto propio (por ejemplo, la escéptica mira con recelo y la empática pone ojos de corazón).
+- **Diseño neumórfico.** Superficies de tonos próximos con sombras suaves. Las tres zonas se distinguen: la configuración va en relieve, las intervenciones en un hueco hundido y la síntesis lleva el borde y el brillo de acento. El foco de teclado se ve en todos los controles, y los botones desactivados quedan planos, sin relieve. Se ha probado a 390 px de ancho y completando un debate solo con el teclado.
+
 ## Pruebas que se piden
 
 Las peticiones están en `pruebas/`. En Windows, usa `curl.exe` con `--data-binary @archivo` para que los acentos lleguen en UTF-8.
@@ -97,7 +108,7 @@ Las peticiones están en `pruebas/`. En Windows, usa `curl.exe` con `--data-bina
 curl -X POST http://localhost:3000/api/debate -H "Content-Type: application/json" --data-binary @pruebas/debate.json
 
 # 2. Personalidades: la misma pregunta, cambiando solo el perfil de Mistral
-curl -X POST http://localhost:3000/api/debate -H "Content-Type: application/json" --data-binary @pruebas/debate-filosofo.json
+curl -X POST http://localhost:3000/api/debate -H "Content-Type: application/json" --data-binary @pruebas/debate-empatica.json
 
 # 3. Entrada inválida → 400 sin llamar a los modelos
 curl -X POST http://localhost:3000/api/debate -H "Content-Type: application/json" --data-binary @pruebas/pregunta-vacia.json
@@ -110,12 +121,12 @@ curl -X POST http://localhost:3000/api/debate -H "Content-Type: application/json
 Ejemplo de registro de un debate completo:
 
 ```
-[debate] nueva petición · openai=optimista · mistral=filosofo · "¿Debería prohibirse el móvil en los institutos?"
+[debate] nueva petición · openai=analitica · mistral=empatica · "¿Debería prohibirse el uso de IA en las pruebas prácticas de programación?"
 [debate] → ollama  deepseek-r1:8b · comprobación previa
 [debate] ← ollama  HTTP 200 en 35 ms
-[debate] → openai  gpt-4o-mini · turno 1 (perfil: optimista)
+[debate] → openai  gpt-4o-mini · turno 1 (perfil: analitica)
 [debate] ← openai  HTTP 200 en 2632 ms
-[debate] → mistral mistral-small-latest · turno 2 (perfil: filosofo)
+[debate] → mistral mistral-small-latest · turno 2 (perfil: empatica)
 [debate] ← mistral HTTP 200 en 2393 ms
 ...
 [debate] → ollama  deepseek-r1:8b · síntesis de la moderadora
@@ -200,7 +211,7 @@ El proyecto de Vercel (`debate-ia`) **no está conectado a GitHub**: subir cambi
 
 ## Personalizar
 
-- **Perfiles:** `PROFILES` en [`lib/profiles.ts`](lib/profiles.ts).
+- **Personalidades:** `PROFILES` en [`lib/profiles.ts`](lib/profiles.ts).
 - **Número de rondas:** `ROUNDS` en el mismo archivo.
 - **Prompts del debate:** [`lib/debate.ts`](lib/debate.ts).
 - **Prompt, esquema y opciones de la moderadora:** [`lib/moderation.ts`](lib/moderation.ts).
