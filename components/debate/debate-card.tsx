@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { BoopFaceAction } from "boopface"
 import { NeuSelect, type NeuOption } from "@/components/debate/neu-select"
-import { RobotFace, type FaceGesture, type FaceMood } from "@/components/debate/robot-face"
+import { FighterCard } from "@/components/debate/fighter-card"
+import type { FaceGesture, FaceMood } from "@/components/debate/robot-face"
 import { useTypewriter } from "@/components/debate/use-typewriter"
 import {
   DEBATERS,
@@ -59,12 +60,8 @@ const PERSONALITY_GESTURE: Record<string, BoopFaceAction> = {
   conciliadora: "smug-bounce",
 }
 
-/** Aspecto de cada avatar: cabeza oscura y ojos con el color del participante. */
-const FACE_STYLE = {
-  openai: { color: "#0b1822", eyeColor: DEBATERS.openai.color },
-  mistral: { color: "#1b2630", eyeColor: DEBATERS.mistral.color },
-  deepseek: { color: "#0b1822", eyeColor: MODERATOR.color },
-} as const
+/** Color de la cabeza de cada luchador (los ojos y el aura llevan su color de ki). */
+const FACE_COLOR = { openai: "#17181f", mistral: "#1c1716", deepseek: "#1a1a1a" } as const
 
 type Speaker = Debater | "deepseek"
 type Filter = "todos" | Debater
@@ -366,6 +363,16 @@ export function DebateCard() {
     : viewedSpeaker
 
   const persona = asked?.perfiles ?? perfiles
+
+  // Transformaciones: cada debatiente sube un nivel por intervención, contando solo hasta el
+  // turno que se está viendo (al navegar hacia atrás, vuelve al nivel que tenía entonces).
+  const uptoNumero = current?.numero ?? Infinity
+  const levelOf = (who: Speaker) =>
+    who === "deepseek"
+      ? moderadora
+        ? 1
+        : 0
+      : allTurns.filter((t) => t.quien === who && t.numero <= uptoNumero).length
   const status = phase
     ? `${phase}…`
     : running && typing === "deepseek"
@@ -377,13 +384,34 @@ export function DebateCard() {
   return (
     <main className="neu-page">
       <section className="neu-card" aria-labelledby="debate-title">
-        <header className="neu-header">
-          <h1 id="debate-title">
-            Mesa de debate IA<span className="dot">.</span>
+        <header className="poster-head">
+          <div className="poster-meta">
+            <p className="poster-tag">
+              OpenAI <span lang="ja">対</span> Mistral
+              <small lang="ja">討論バトル</small>
+            </p>
+            <p className="poster-tag right">
+              Torneo de las IAs
+              <small lang="ja">人工知能トーナメント</small>
+            </p>
+          </div>
+          {/* Palabra gigante de fondo, como en un póster de anime: solo decorativa. */}
+          <p className="poster-word" aria-hidden>
+            DEBATE
+          </p>
+          <h1 id="debate-title" className="neu-title">
+            ¡Duelo de <span>debate</span>!
           </h1>
           <p className="neu-sub">
-            OpenAI y Mistral debaten {ROUNDS} rondas; DeepSeek, en local con Ollama, modera y concluye.
+            OpenAI y Mistral combaten con argumentos durante {ROUNDS} rondas y se transforman en cada
+            intervención. DeepSeek, en local con Ollama, arbitra y dicta el veredicto.
           </p>
+          <span className="poster-stamp" lang="ja" aria-hidden>
+            論
+          </span>
+          <span className="poster-vertical" lang="ja" aria-hidden>
+            言葉で戦え
+          </span>
         </header>
         <div className="neu-gradient-bar" aria-hidden />
 
@@ -449,30 +477,24 @@ export function DebateCard() {
         </form>
 
         {/* ── Avatares de los participantes ── */}
-        <div className="neu-stage" aria-label="Participantes">
-          {(["openai", "deepseek", "mistral"] as Speaker[]).map((who) => {
-            const info = who === "deepseek" ? MODERATOR : DEBATERS[who]
-            return (
-              <figure key={who} className={`neu-avatar${activeSpeaker === who ? " on" : ""}`}>
-                <div className="neu-avatar-face">
-                  <RobotFace
-                    mood={moodOf(who)}
-                    gesture={gestures[who]}
-                    color={FACE_STYLE[who].color}
-                    eyeColor={FACE_STYLE[who].eyeColor}
-                  />
-                </div>
-                <figcaption>
-                  <span className="neu-avatar-name" style={{ color: info.color }}>
-                    {who === "deepseek" ? "DeepSeek" : info.nombre}
-                  </span>
-                  <span className="neu-avatar-role">
-                    {who === "deepseek" ? "Moderadora" : profileName(persona[who])}
-                  </span>
-                </figcaption>
-              </figure>
-            )
-          })}
+        <div className="neu-stage" aria-label="Luchadores">
+          {(["openai", "deepseek", "mistral"] as Speaker[]).map((who) => (
+            <FighterCard
+              key={who}
+              who={who}
+              name={who === "deepseek" ? "DeepSeek" : DEBATERS[who].nombre}
+              role={who === "deepseek" ? "Árbitra" : profileName(persona[who])}
+              level={levelOf(who)}
+              mood={moodOf(who)}
+              gesture={gestures[who]}
+              active={activeSpeaker === who}
+              faceColor={FACE_COLOR[who]}
+              textColor={who === "deepseek" ? MODERATOR.color : DEBATERS[who].color}
+            />
+          ))}
+          <span className="neu-vs" aria-hidden>
+            VS
+          </span>
         </div>
 
         {/* ── 2. Intervenciones ── */}
@@ -604,7 +626,7 @@ export function DebateCard() {
         {(moderadora || (running && typing === "deepseek")) && (
           <section className="neu-synthesis-panel" aria-labelledby="sintesis-title" aria-busy={!moderadora}>
             <h2 id="sintesis-title" className="neu-synthesis-title">
-              <span style={{ color: MODERATOR.color }}>DeepSeek</span> · Conclusión de la moderadora
+              <span style={{ color: MODERATOR.color }}>DeepSeek</span> · Veredicto de la moderadora
               {moderadora && (
                 <span className="neu-turn">
                   {" "}
@@ -651,6 +673,14 @@ export function DebateCard() {
             )}
           </section>
         )}
+        <footer className="poster-foot">
+          <p>
+            Piensa rápido · Argumenta fuerte · <strong>Escucha siempre</strong>
+          </p>
+          <p lang="ja" aria-hidden>
+            言葉で戦え
+          </p>
+        </footer>
       </section>
     </main>
   )

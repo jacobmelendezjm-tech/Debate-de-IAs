@@ -92,11 +92,11 @@ export function findProfile(id: unknown): Profile | undefined {
 }
 
 export const DEBATERS: Record<Debater, { nombre: string; color: string; emoji: string }> = {
-  openai: { nombre: "OpenAI", color: "#00b4f0", emoji: "💼" },
-  mistral: { nombre: "Mistral", color: "#ffffff", emoji: "🔥" },
+  openai: { nombre: "OpenAI", color: "#1559c9", emoji: "💼" },
+  mistral: { nombre: "Mistral", color: "#c4410e", emoji: "🔥" },
 }
 
-export const MODERATOR = { nombre: "DeepSeek (moderadora)", color: "#7fd9f7", emoji: "🕊️" }
+export const MODERATOR = { nombre: "DeepSeek (moderadora)", color: "#8a5a00", emoji: "🕊️" }
 
 /** Rondas del debate: en cada una habla primero OpenAI y después Mistral. */
 export const ROUNDS = 3

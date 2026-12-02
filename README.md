@@ -96,8 +96,10 @@ Los errores incluyen `turnos_completados` con lo que se generó antes del fallo.
 - **Navegación.** «Anterior», «Siguiente», el contador «Turno X de N» y un filtro por participante (Todos, OpenAI, Mistral), todo con los datos ya recibidos. Con el foco en el visor también se navega con ← y →. Cada intervención muestra quién habla y su personalidad.
 - **Reproducir / Pausar.** Avanza solo, deja cada turno en pantalla según su longitud y se para en el último turno o al iniciar otro debate.
 - **Cierre y reinicio.** La síntesis de la moderadora va en un panel destacado (acuerdos, desacuerdos y cuestión abierta). Al iniciar otro debate se reinician el turno, el filtro y la reproducción.
+- **Estética de póster de anime de combate** (diseño original, sin personajes ni logotipos de terceros). Papel claro, naranja intenso, tinta negra y acento de ki azul eléctrico, con manchas de pintura, una palabra gigante de fondo, rótulos en japonés (討論, 言葉で戦え), un sello circular, viñetas de manga y un «VS». Tipografías: Anton (títulos), Bangers (gritos) e Inter (texto).
+- **Luchadores con pelo y transformaciones** ([`hair.ts`](components/debate/hair.ts) y [`fighter-card.tsx`](components/debate/fighter-card.tsx)). El pelo se inserta dentro de la cabeza del robot (en el shadow DOM de BoopFace), así que se mueve con ella. Cada debatiente sube un nivel por intervención: Forma base → Despertar → Aura de tormenta → Ki desatado. El pelo crece y cambia de color, el aura se intensifica, aparecen rayos en el nivel máximo y se muestra un rótulo al transformarse. DeepSeek medita durante el debate y se ilumina al dictar el veredicto. El nivel se calcula hasta el turno que se está viendo: al navegar hacia atrás, los luchadores se destransforman.
 - **Avatares con [BoopFace](https://boopface.com)** (`npm install boopface`, versión *lite*, en [`components/debate/robot-face.tsx`](components/debate/robot-face.tsx)). Cada participante tiene un robot: espera mientras piensa, «habla» mientras escribe, la moderadora sonríe al terminar y quien falla agacha la cabeza. Al elegir una personalidad, su robot hace un gesto propio (por ejemplo, la escéptica mira con recelo y la empática pone ojos de corazón).
-- **Diseño neumórfico.** Superficies de tonos próximos con sombras suaves. Las tres zonas se distinguen: la configuración va en relieve, las intervenciones en un hueco hundido y la síntesis lleva el borde y el brillo de acento. El foco de teclado se ve en todos los controles, y los botones desactivados quedan planos, sin relieve. Se ha probado a 390 px de ancho y completando un debate solo con el teclado.
+- **Diseño neumórfico (claro).** Superficies de tonos próximos al papel con sombras suaves. Las tres zonas se distinguen: la configuración lleva un borde de tinta, las intervenciones un borde naranja y una viñeta hundida, y el veredicto un marco de tinta con sombra dorada. El foco de teclado se ve en todos los controles, y los botones desactivados quedan planos, sin relieve. Se ha probado a 390 px de ancho y completando un debate solo con el teclado.
 
 ## Pruebas que se piden
 
@@ -215,7 +217,8 @@ El proyecto de Vercel (`debate-ia`) **no está conectado a GitHub**: subir cambi
 - **Número de rondas:** `ROUNDS` en el mismo archivo.
 - **Prompts del debate:** [`lib/debate.ts`](lib/debate.ts).
 - **Prompt, esquema y opciones de la moderadora:** [`lib/moderation.ts`](lib/moderation.ts).
-- **Paleta:** las variables `--black`, `--slate`, `--cyan`, `--white` y `--gradient` en [`app/globals.css`](app/globals.css). El fondo es un degradado de CSS estático con esos colores.
+- **Paleta:** las variables `--paper`, `--ink`, `--orange`, `--blue` y `--gold` de `.neu-page` en [`app/globals.css`](app/globals.css).
+- **Peinados y colores de cada nivel:** [`components/debate/hair.ts`](components/debate/hair.ts).
 
 ## Stack
 

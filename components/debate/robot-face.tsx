@@ -2,11 +2,13 @@
 
 import { useEffect, useRef, useState } from "react"
 import type { BoopFace, BoopFaceAction } from "boopface"
+import { hairSvg, type Fighter } from "@/components/debate/hair"
 
 /**
- * Avatar robot de cada participante, hecho con BoopFace (https://boopface.com), un
- * Web Component SVG sin dependencias. Se importa la versión "lite" (sin skins, ~92 KB)
- * y solo en el navegador, porque registra el elemento <boop-face> con customElements.
+ * Cara de cada luchador, hecha con BoopFace (https://boopface.com), un Web Component SVG
+ * sin dependencias. Se importa la versión "lite" (sin skins) y solo en el navegador, porque
+ * registra el elemento <boop-face> con customElements. El pelo se inserta dentro del grupo
+ * de la cabeza (#headMotion, en su shadow DOM abierto) para que se mueva con ella.
  */
 
 /** Estado continuo del avatar mientras dura el debate. */
@@ -21,8 +23,9 @@ type BoopFaceAttributes = React.HTMLAttributes<HTMLElement> & {
   color?: string
   "eye-color"?: string
   motion?: "auto" | "reduce" | "full"
+  antenna?: string
   "auto-sleep"?: string
-  "press-squeeze"?: string
+  "antenna-drag"?: string
 }
 
 declare module "react" {
@@ -40,9 +43,13 @@ type Props = {
   color: string
   eyeColor: string
   size?: number
+  /** Peinado y nivel de transformación. */
+  hair?: { who: Fighter; level: number }
 }
 
-export function RobotFace({ mood, gesture, color, eyeColor, size = 76 }: Props) {
+const HAIR_ID = "fighter-hair"
+
+export function RobotFace({ mood, gesture, color, eyeColor, size = 96, hair }: Props) {
   const ref = useRef<BoopFace>(null)
   const [ready, setReady] = useState(false)
 
@@ -72,6 +79,21 @@ export function RobotFace({ mood, gesture, color, eyeColor, size = 76 }: Props) 
     if (ready && gesture) void ref.current?.play(gesture.action)
   }, [gesture, ready])
 
+  // Pelo: se (re)dibuja al cambiar de nivel, dentro de la cabeza del robot.
+  const hairWho = hair?.who
+  const hairLevel = hair?.level ?? 0
+  useEffect(() => {
+    const head = ready ? ref.current?.shadowRoot?.querySelector("#headMotion") : null
+    if (!head || !hairWho) return
+    let g = head.querySelector(`#${HAIR_ID}`)
+    if (!g) {
+      g = document.createElementNS("http://www.w3.org/2000/svg", "g")
+      g.setAttribute("id", HAIR_ID)
+      head.appendChild(g)
+    }
+    g.innerHTML = hairSvg(hairWho, hairLevel)
+  }, [ready, hairWho, hairLevel])
+
   return (
     <boop-face
       ref={ref}
@@ -79,6 +101,8 @@ export function RobotFace({ mood, gesture, color, eyeColor, size = 76 }: Props) 
       color={color}
       eye-color={eyeColor}
       motion="auto"
+      antenna="false"
+      antenna-drag="false"
       auto-sleep="0"
       aria-hidden="true"
     />

@@ -19,6 +19,7 @@ Este documento explica qué es el proyecto, cómo está construido y por qué se
   2. Validación en el cliente (la pregunta vacía no genera petición), estado de carga, «Reintentar» con la misma configuración, visor turno a turno con Anterior/Siguiente, «Turno X de N», filtro por participante, Reproducir/Pausar, síntesis destacada y reinicio al iniciar otro debate.
   3. Diseño neumórfico con tres zonas diferenciadas, foco visible y botones desactivados planos.
   4. Avatares de BoopFace (`boopface/lite`), a petición del usuario.
+- **Estética anime (2026-12-02, a petición del usuario).** Pidió un estilo "tipo Dragon Ball" con personajes con pelo y transformaciones, y pasó un póster de referencia. Se tomó solo la paleta y el estilo de póster (papel claro, naranja #e8561c, tinta #17171c, ki azul #2f8bff), con diseño original: sin personajes, nombres ("Super Saiyan"), símbolos ni logotipos de la franquicia. El neumorfismo de la consigna se mantiene, ahora en claro. Los niveles evitan el pelo dorado en punta típico de la franquicia: OpenAI va de negro a azul y a blanco, y Mistral de castaño a naranja y a blanco incandescente.
 
 ## 2. Estructura
 
@@ -30,7 +31,9 @@ lib/providers.ts          → fetch a OpenAI, Mistral y Ollama, timeouts, Provid
 lib/moderation.ts         → prompt, esquema, opciones y parseSynthesis de la moderadora (servidor + navegador).
 lib/stream-reply.ts       → Ollama DESDE EL NAVEGADOR: checkOllamaFromBrowser, streamReply (NDJSON), streamModeration.
 components/debate/debate-card.tsx → UI: configuración, visor turno a turno (filtro, reproducción), reintento y síntesis.
-components/debate/robot-face.tsx  → avatar BoopFace (Web Component, import dinámico solo en el navegador).
+components/debate/robot-face.tsx  → avatar BoopFace (Web Component, import dinámico solo en el navegador) + pelo inyectado en #headMotion.
+components/debate/hair.ts         → peinados SVG por nivel (coordenadas 240×240 de BoopFace), colores de ki y nombres de niveles.
+components/debate/fighter-card.tsx → luchador: aura, rayos, rótulo de transformación y barra de ki.
 pruebas/                  → cuerpos JSON de las pruebas y resultados/ con las evidencias.
 ```
 
@@ -107,7 +110,7 @@ Tras el arreglo, 5 de 5 síntesis fueron válidas, en 11–15 s.
 
 **CORS.** Ollama acepta `localhost` por defecto. `https://debate-ia-pi.vercel.app` recibe 403 hasta que el usuario configure `OLLAMA_ORIGINS` y reinicie Ollama. Ese cambio lo tiene que hacer el usuario en su sistema.
 
-**Paleta** (tras el cambio del usuario, 2026-12-01):
+**Paleta anterior** (2026-12-01; sustituida el 2026-12-02 por la del póster anime):
 
 | Nombre | Color | Uso |
 | --- | --- | --- |
