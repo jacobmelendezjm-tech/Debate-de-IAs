@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import type { BoopFaceAction } from "boopface"
 import { NeuSelect, type NeuOption } from "@/components/debate/neu-select"
 import { FighterCard } from "@/components/debate/fighter-card"
+import { KiClash } from "@/components/debate/ki-clash"
 import type { FaceGesture, FaceMood } from "@/components/debate/robot-face"
 import { useTypewriter } from "@/components/debate/use-typewriter"
 import {
@@ -413,6 +414,18 @@ export function DebateCard() {
         ? 1
         : 0
       : allTurns.filter((t) => t.quien === who && t.numero <= uptoNumero).length
+  // Poder de argumento: base más lo que cada uno ha argumentado (longitud de sus turnos) hasta
+  // el turno visto. Es solo un marcador de espectáculo, no una evaluación del debate.
+  const powerOf = (who: Speaker) =>
+    who === "deepseek"
+      ? moderadora
+        ? 25_000
+        : 8_000
+      : allTurns
+          .filter((t) => t.quien === who && t.numero <= uptoNumero)
+          .reduce((sum, t) => sum + t.texto.length * 12 + 1_500, 1_000)
+  const attacker = activeSpeaker === "openai" || activeSpeaker === "mistral" ? activeSpeaker : null
+  const fighting = running || playing
   const status = phase
     ? `${phase}…`
     : running && typing === "deepseek"
@@ -517,7 +530,7 @@ export function DebateCard() {
         </form>
 
         {/* ── Avatares de los participantes ── */}
-        <div className="neu-stage" aria-label="Luchadores">
+        <div className={`neu-stage${fighting ? " fight" : ""}`} aria-label="Luchadores">
           {(["openai", "deepseek", "mistral"] as Speaker[]).map((who) => (
             <FighterCard
               key={who}
@@ -525,6 +538,7 @@ export function DebateCard() {
               name={who === "deepseek" ? "DeepSeek" : DEBATERS[who].nombre}
               role={who === "deepseek" ? "Árbitra" : profileName(persona[who])}
               level={levelOf(who)}
+              power={powerOf(who)}
               mood={moodOf(who)}
               gesture={gestures[who]}
               active={activeSpeaker === who}
@@ -536,6 +550,7 @@ export function DebateCard() {
             VS
           </span>
         </div>
+        <KiClash openai={powerOf("openai")} mistral={powerOf("mistral")} attacker={attacker} live={fighting} />
 
         {/* ── 2. Intervenciones ── */}
         <section className="neu-panel neu-debate" aria-labelledby="intervenciones-title">
@@ -573,6 +588,16 @@ export function DebateCard() {
             onKeyDown={onViewerKey}
             aria-label="Turno actual. Usa las flechas izquierda y derecha para navegar."
           >
+            {/* Cartel de ronda: se anima cada vez que cambia el turno visto (solo decorativo). */}
+            {current && (
+              <span
+                key={`banner-${current.numero}`}
+                className={`round-banner ${current.quien}`}
+                aria-hidden
+              >
+                Ronda {Math.ceil(current.numero / 2)} · ¡Ataca {DEBATERS[current.quien].nombre}!
+              </span>
+            )}
             {current ? (
               <TurnView key={current.numero} t={current} />
             ) : liveDraft ? (
@@ -698,6 +723,11 @@ export function DebateCard() {
                 </span>
               )}
             </h2>
+            {moderadora && (
+              <span className="verdict-stamp" aria-hidden>
+                ¡Veredicto!
+              </span>
+            )}
             {moderadora ? (
               <div className="neu-synthesis-grid">
                 <div>

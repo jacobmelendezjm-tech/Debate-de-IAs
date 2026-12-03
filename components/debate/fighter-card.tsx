@@ -1,13 +1,17 @@
 "use client"
 
+import { useEffect, useRef, useState } from "react"
 import { KI_COLOR, LEVEL_NAMES, MASTER_LEVEL_NAMES, MAX_LEVEL, type Fighter } from "@/components/debate/hair"
 import { RobotFace, type FaceGesture, type FaceMood } from "@/components/debate/robot-face"
+import { formatPower, useCountUp } from "@/components/debate/use-count-up"
 
 type Props = {
   who: Fighter
   name: string
   role: string
   level: number
+  /** Poder de argumento acumulado (sube con cada intervención). */
+  power: number
   mood: FaceMood
   gesture?: FaceGesture | null
   active: boolean
@@ -16,23 +20,104 @@ type Props = {
   textColor: string
 }
 
-/** Tarjeta de un luchador: cara con pelo, aura de ki según el nivel, barra de ki y rótulo de transformación. */
-export function FighterCard({ who, name, role, level, mood, gesture, active, faceColor, textColor }: Props) {
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches
+
+/** Gritos al cargar ki con un clic (onomatopeyas originales). */
+const SHOUTS = ["¡Haaa!", "¡Kiai!", "¡Uooo!", "¡Toma!", "¡Ora!"]
+
+/** Tarjeta de un luchador: cara con pelo, aura de ki según el nivel, poder, barra de ki y rótulo de transformación. */
+export function FighterCard({ who, name, role, level, power, mood, gesture, active, faceColor, textColor }: Props) {
   const max = MAX_LEVEL[who]
   const names = who === "deepseek" ? MASTER_LEVEL_NAMES : LEVEL_NAMES
   const levelName = names[Math.min(level, max)]
   const ki = KI_COLOR[who]
+  const shownPower = useCountUp(power, 1100)
+
+  const cardRef = useRef<HTMLElement>(null)
+  const flashRef = useRef<HTMLSpanElement>(null)
+  const prevLevel = useRef(level)
+  const [shout, setShout] = useState<{ id: number; text: string } | null>(null)
+
+  // Al transformarse: sacudida de la tarjeta y destello (Web Animations, sin re-montar la cara).
+  useEffect(() => {
+    const up = level > prevLevel.current
+    prevLevel.current = level
+    if (!up || reducedMotion()) return
+    cardRef.current?.animate(
+      [
+        { transform: "translate(0, 0)" },
+        { transform: "translate(-5px, 2px) rotate(-1deg)" },
+        { transform: "translate(5px, -2px) rotate(1deg)" },
+        { transform: "translate(-4px, 1px)" },
+        { transform: "translate(3px, -1px)" },
+        { transform: "translate(0, 0)" },
+      ],
+      { duration: 450, easing: "ease-out" }
+    )
+    flashRef.current?.animate([{ opacity: 0.95 }, { opacity: 0 }], { duration: 600, easing: "ease-out" })
+  }, [level])
+
+  // Inclinación 3D que sigue al puntero.
+  function onPointerMove(e: React.PointerEvent<HTMLElement>) {
+    if (e.pointerType !== "mouse" || reducedMotion()) return
+    const r = e.currentTarget.getBoundingClientRect()
+    const x = (e.clientX - r.left) / r.width - 0.5
+    const y = (e.clientY - r.top) / r.height - 0.5
+    e.currentTarget.style.setProperty("--tilt-x", `${(-y * 10).toFixed(2)}deg`)
+    e.currentTarget.style.setProperty("--tilt-y", `${(x * 12).toFixed(2)}deg`)
+  }
+  function onPointerLeave(e: React.PointerEvent<HTMLElement>) {
+    e.currentTarget.style.setProperty("--tilt-x", "0deg")
+    e.currentTarget.style.setProperty("--tilt-y", "0deg")
+  }
+
+  // Clic: el luchador carga ki y grita.
+  function charge() {
+    setShout({ id: Date.now(), text: SHOUTS[Math.floor(Math.random() * SHOUTS.length)] })
+    if (reducedMotion()) return
+    cardRef.current
+      ?.querySelector(".fighter-aura")
+      ?.animate(
+        [
+          { opacity: 1, transform: "translateX(-50%) scale(0.8)" },
+          { opacity: 1, transform: "translateX(-50%) scale(1.35)" },
+          { opacity: 0.2, transform: "translateX(-50%) scale(1)" },
+        ],
+        { duration: 700, easing: "ease-out" }
+      )
+  }
 
   return (
     <figure
+      ref={cardRef}
       className={`fighter ${who}${active ? " on" : ""}`}
       data-level={level}
       data-max={level >= max ? "" : undefined}
       style={{ "--ki": ki } as React.CSSProperties}
+      onPointerMove={onPointerMove}
+      onPointerLeave={onPointerLeave}
     >
-      <div className="fighter-stage">
-        <div className="fighter-aura" aria-hidden />
-        {level >= max && level > 0 && <div className="fighter-sparks" aria-hidden />}
+      <span ref={flashRef} className="fighter-flash" aria-hidden />
+      <button
+        type="button"
+        className="fighter-stage"
+        onClick={charge}
+        aria-label={`Cargar el ki de ${name}`}
+        title="¡Haz clic para cargar ki!"
+      >
+        <span className="fighter-aura" aria-hidden />
+        {level >= max && level > 0 && (
+          <>
+            <span className="fighter-sparks" aria-hidden />
+            <span className="fighter-rocks" aria-hidden>
+              <i />
+              <i />
+              <i />
+              <i />
+            </span>
+          </>
+        )}
+        {active && <span className="fighter-speedlines" aria-hidden />}
         <RobotFace mood={mood} gesture={gesture} color={faceColor} eyeColor={ki} hair={{ who, level }} />
         {/* La clave cambia con el nivel: el rótulo se anima cada vez que se transforma. */}
         {level > 0 && (
@@ -40,12 +125,20 @@ export function FighterCard({ who, name, role, level, mood, gesture, active, fac
             ¡{levelName}!
           </span>
         )}
-      </div>
+        {shout && (
+          <span key={shout.id} className="fighter-shout" aria-hidden onAnimationEnd={() => setShout(null)}>
+            {shout.text}
+          </span>
+        )}
+      </button>
       <figcaption>
         <span className="fighter-name" style={{ color: textColor }}>
           {name}
         </span>
         <span className="fighter-role">{role}</span>
+        <span className="fighter-power" aria-label={`Poder de ${name}: ${formatPower(power)}`}>
+          <small>Poder</small> {formatPower(shownPower)}
+        </span>
         <span className="fighter-level">
           {who === "deepseek" ? levelName : `Nivel ${level} · ${levelName}`}
         </span>
