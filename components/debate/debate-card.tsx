@@ -79,7 +79,7 @@ function profileName(id: string) {
 
 /** Tiempo que la reproducción automática deja cada turno en pantalla, según su longitud. */
 function readingTime(text: string) {
-  return Math.min(14000, Math.max(4000, text.length * 40))
+  return Math.min(8000, Math.max(3500, text.length * 22))
 }
 
 export function DebateCard() {
@@ -176,8 +176,9 @@ export function DebateCard() {
 
   function togglePlay() {
     if (playing) return setPlaying(false)
-    if (index >= last) goTo(0)
-    else setFollow(false)
+    // Respuesta inmediata: avanza ya un turno (o vuelve al primero si está en el último)
+    // y a partir de ahí sigue solo, con la barra de progreso indicando el siguiente salto.
+    goTo(index >= last ? 0 : index + 1)
     setPlaying(true)
   }
 
@@ -554,6 +555,17 @@ export function DebateCard() {
                 Elige una personalidad para OpenAI y otra para Mistral, escribe una pregunta y pulsa
                 «Debatir». Después podrás recorrer el debate turno a turno.
               </p>
+            )}
+          </div>
+
+          {/* Barra de progreso de la reproducción: la clave reinicia la animación en cada turno. */}
+          <div className="neu-play-track" aria-hidden>
+            {playing && (
+              <span
+                key={index}
+                className="neu-play-progress"
+                style={{ animationDuration: `${readingTime(currentText)}ms` }}
+              />
             )}
           </div>
 

@@ -415,6 +415,13 @@
   background: radial-gradient(circle at 35% 35%, #fff, var(--blue) 60%); box-shadow: 0 0 8px var(--blue);
 }
 .neu-play:disabled::before { background: #cfc6b8; box-shadow: none; }
+/* Barra de progreso de Reproducir */
+.neu-play-track { height: 5px; margin-top: -4px; border-radius: 999px; overflow: hidden; background: transparent; }
+.neu-play-progress {
+  display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--blue-deep), var(--blue));
+  box-shadow: 0 0 8px var(--blue); transform-origin: left center; animation: play-progress linear forwards;
+}
+@keyframes play-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 
 .neu-status { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; font-weight: 600; color: var(--ink-soft); }
 .neu-error { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-radius: 16px; color: #8f1d0a; background: #fff1ea; border: 2px solid #c4410e; }
