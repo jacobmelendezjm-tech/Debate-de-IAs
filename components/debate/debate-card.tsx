@@ -608,8 +608,7 @@ export function DebateCard() {
               🎭 Probar las 28 expresiones
             </button>
             <span className="neu-hint">
-              Debate de ejemplo con un turno por expresión, sin llamar a los modelos. También en{" "}
-              <a href="?prueba=1">?prueba=1</a>.
+              Debate de ejemplo con un turno por expresión, sin llamar a los modelos.
             </span>
           </div>
           <p id="pregunta-ayuda" className="neu-hint">

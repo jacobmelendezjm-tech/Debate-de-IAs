@@ -812,7 +812,6 @@
 .fighter.deepseek .fighter-now { color: var(--ink); text-shadow: none; }
 .neu-demo-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .neu-demo { padding: 8px 14px; font-size: 0.85rem; }
-.neu-demo-row a { color: var(--blue-deep); font-weight: 700; }
 .neu-turn-card.deepseek { border-color: var(--ink); box-shadow: 6px 6px 0 var(--gold); }
 .round-banner.deepseek { background: linear-gradient(90deg, transparent, rgba(245, 180, 0, 0.92) 15%, rgba(245, 180, 0, 0.92) 85%, transparent); }
 @media (max-width: 640px) {
