@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { KI_COLOR, LEVEL_NAMES, MASTER_LEVEL_NAMES, MAX_LEVEL, type Fighter } from "@/components/debate/hair"
+import type { BoopFaceAction } from "boopface"
 import { RobotFace, type FaceGesture, type FaceMood } from "@/components/debate/robot-face"
 import { formatPower, useCountUp } from "@/components/debate/use-count-up"
 
@@ -14,6 +15,10 @@ type Props = {
   power: number
   mood: FaceMood
   gesture?: FaceGesture | null
+  /** Expresión del turno visible (si es de este luchador). */
+  expression?: { action: BoopFaceAction; key: string } | null
+  /** Etiqueta de texto del turno activo: indica quién habla también sin animaciones. */
+  activeLabel?: string
   active: boolean
   faceColor: string
   /** Color del nombre: más oscuro que el ki, para que se lea sobre el fondo claro. */
@@ -26,7 +31,20 @@ const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)"
 const SHOUTS = ["¡Haaa!", "¡Kiai!", "¡Uooo!", "¡Toma!", "¡Ora!"]
 
 /** Tarjeta de un luchador: cara con pelo, aura de ki según el nivel, poder, barra de ki y rótulo de transformación. */
-export function FighterCard({ who, name, role, level, power, mood, gesture, active, faceColor, textColor }: Props) {
+export function FighterCard({
+  who,
+  name,
+  role,
+  level,
+  power,
+  mood,
+  gesture,
+  expression,
+  activeLabel,
+  active,
+  faceColor,
+  textColor,
+}: Props) {
   const max = MAX_LEVEL[who]
   const names = who === "deepseek" ? MASTER_LEVEL_NAMES : LEVEL_NAMES
   const levelName = names[Math.min(level, max)]
@@ -124,7 +142,14 @@ export function FighterCard({ who, name, role, level, power, mood, gesture, acti
             <i key={i} />
           ))}
         </span>
-        <RobotFace mood={mood} gesture={gesture} color={faceColor} eyeColor={ki} hair={{ who, level }} />
+        <RobotFace
+          mood={mood}
+          gesture={gesture}
+          expression={expression}
+          color={faceColor}
+          eyeColor={ki}
+          hair={{ who, level }}
+        />
         {/* La clave cambia con el nivel: el rótulo se anima cada vez que se transforma. */}
         {level > 0 && (
           <span key={level} className="fighter-burst" aria-hidden>
@@ -141,7 +166,9 @@ export function FighterCard({ who, name, role, level, power, mood, gesture, acti
         <span className="fighter-name" style={{ color: textColor }}>
           {name}
         </span>
-        <span className="fighter-role">{role}</span>
+        <span className={`fighter-role${who === "deepseek" ? " moderator" : ""}`}>{role}</span>
+        {/* Etiqueta de texto: con movimiento reducido sigue indicando quién habla. */}
+        {active && activeLabel && <span className="fighter-now">{activeLabel}</span>}
         <span className="fighter-power" aria-label={`Poder de ${name}: ${formatPower(power)}`}>
           <small>Poder</small> {formatPower(shownPower)}
         </span>

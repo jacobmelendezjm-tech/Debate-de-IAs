@@ -88,6 +88,27 @@ Los errores incluyen `turnos_completados` con lo que se generó antes del fallo.
 5. **Tiempo de espera.** Cada llamada usa `AbortSignal.timeout`: 30 s para OpenAI y Mistral, 120 s para Ollama. Se puede cambiar en el entorno.
 6. **Registro.** Cada llamada deja una línea en la consola del servidor con la parte, el modelo, el turno, el estado HTTP y la duración. Nunca se registran cabeceras ni claves.
 
+## Avatares y expresiones (0615)
+
+- **Tres avatares BoopFace** con un estilo común (robot de tinta con pelo de anime) y una identidad propia: OpenAI en azul, Mistral en naranja y DeepSeek en dorado. Cada uno muestra su nombre debajo; el de DeepSeek lleva la etiqueta **Moderadora**.
+- **El modelo decide la expresión.** La personalidad la elige el usuario y decide cómo argumenta cada participante. La expresión la elige el modelo en cada turno, según lo que responde.
+  - Los prompts ([`lib/debate.ts`](lib/debate.ts) y [`lib/moderation.ts`](lib/moderation.ts)) piden un JSON `{ "texto", "expresion" }` e incluyen el catálogo de las 28 expresiones con cuándo usar cada una ([`lib/expressions.ts`](lib/expressions.ts)).
+  - Cada personalidad añade sus expresiones habituales. Por ejemplo, la escéptica usa `wary` al dudar y `affirm` ante una evidencia convincente.
+  - OpenAI usa *structured outputs* con un esquema estricto; Mistral, el modo JSON; DeepSeek, el parámetro `format` de Ollama.
+- **Validación en el servidor** ([`lib/turn-reply.ts`](lib/turn-reply.ts)): si `expresion` falta o no está en el catálogo, se conserva el texto y se usa `idle`. El servidor añade `quien`, `modelo` y `personalidad` a partir de la configuración. Un turno queda así:
+
+  ```json
+  { "numero": 2, "quien": "mistral", "modelo": "mistral-small-latest", "personalidad": "esceptica",
+    "texto": "¿Qué evidencias tenemos de que funciona en grupos grandes?", "expresion": "wary" }
+  ```
+
+- **Reproducción:** al mostrar un turno, el avatar del modelo que lo generó ejecuta `avatar.play(turno.expresion)`. Vale para el turno recién recibido, para «Anterior», para «Siguiente» y para «Reproducir». Al llegar el veredicto, DeepSeek reproduce la expresión que ha elegido.
+  - Mientras el modelo escribe, el servidor extrae en directo solo el valor de `texto`, así que nunca se ve el JSON.
+  - Cada turno muestra una etiqueta con su expresión, por ejemplo «Recelo `wary`».
+- **Modo de prueba de las 28 expresiones:** el botón «🎭 Probar las 28 expresiones» o el enlace [`/?prueba=1`](https://debate-ia-pi.vercel.app/?prueba=1) cargan un debate de ejemplo ([`lib/expression-demo.ts`](lib/expression-demo.ts)) con un turno por expresión, repartidos entre los tres avatares. Se reproduce con la misma lógica que un debate real y no llama a ningún modelo.
+- **Turno activo sin animaciones:** el avatar de quien habla muestra una etiqueta de texto («Turno activo», «Escribiendo…», «Modera ahora»). Así, con movimiento reducido, sigue quedando claro quién habla.
+- **DeepSeek desde cualquier ordenador:** si `OLLAMA_URL` apunta a un Ollama accesible desde Vercel (Ollama Cloud, `https://ollama.com`, con `OLLAMA_API_KEY`, o un túnel protegido con token), `GET /api/debate` devuelve `moderacion_por_defecto: "servidor"`. En ese caso la web modera en el servidor y cualquier visitante puede hacer un debate real sin tener Ollama.
+
 ## La tarjeta (0614): personalidades, navegación y diseño
 
 - **Personalidades.** Dos selectores independientes (OpenAI y Mistral) con las 8 personalidades de la consigna. Bajo cada selector se ve la descripción de la elegida, y la lista muestra la de todas.

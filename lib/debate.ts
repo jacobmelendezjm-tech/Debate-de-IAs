@@ -17,6 +17,7 @@ import {
   type Profile,
 } from "./profiles"
 import { moderatorMessages, transcript } from "./moderation"
+import { EXPRESSION_GUIDE } from "./expressions"
 import {
   MISTRAL_MODEL,
   OLLAMA_MODEL,
@@ -75,13 +76,23 @@ function rivalOf(who: Debater): Debater {
   return who === "openai" ? "mistral" : "openai"
 }
 
-/** Mensaje `system`: reglas comunes + instrucciones del perfil elegido. */
+/**
+ * Mensaje `system`: reglas comunes + instrucciones del perfil elegido + formato de salida.
+ * La personalidad (elegida por el usuario) decide cómo argumenta; la expresión la decide el
+ * modelo en cada turno según lo que responde.
+ */
 function systemPrompt(who: Debater, profile: Profile) {
   return (
     `Participas en un debate como ${DEBATERS[who].nombre} contra ${DEBATERS[rivalOf(who)].nombre}. ` +
     `${profile.instrucciones} ` +
-    "Responde SIEMPRE en español, en 2 a 4 frases, sin listas, sin encabezados " +
-    "y sin escribir tu nombre al principio."
+    "Escribe SIEMPRE en español, en 2 a 4 frases, sin listas, sin encabezados " +
+    "y sin escribir tu nombre al principio.\n\n" +
+    "Responde ÚNICAMENTE con un objeto JSON con dos campos: " +
+    '{"texto": "tu intervención", "expresion": "<un valor del catálogo>"}. ' +
+    'En "expresion" elige la expresión de tu avatar que mejor refleje el contenido de ESTA respuesta ' +
+    "(no la misma siempre: depende de si dudas, aceptas, rechazas, te sorprendes…). " +
+    `${profile.expresiones}\n\n` +
+    EXPRESSION_GUIDE
   )
 }
 
@@ -144,7 +155,7 @@ export async function runDebate(cfg: DebateConfig, opts: RunOptions = {}): Promi
     for (const who of ["openai", "mistral"] as Debater[]) {
       const numero = turns.length + 1
       onEvent?.({ tipo: "escribiendo", quien: who, numero })
-      const texto = await call[who](
+      const { texto, expresion } = await call[who](
         debaterMessages(cfg, who, round, turns),
         `turno ${numero} (perfil: ${cfg.perfiles[who].id})`,
         {
@@ -153,7 +164,9 @@ export async function runDebate(cfg: DebateConfig, opts: RunOptions = {}): Promi
           onDelta: onEvent ? (texto) => onEvent({ tipo: "fragmento", quien: who, numero, texto }) : undefined,
         }
       )
-      const turno: DebateTurn = { numero, quien: who, modelo: model[who], perfil: cfg.perfiles[who].id, texto }
+      // El modelo genera texto y expresion; el servidor añade quién es, el modelo y la personalidad.
+      const perfil = cfg.perfiles[who].id
+      const turno: DebateTurn = { numero, quien: who, modelo: model[who], perfil, personalidad: perfil, texto, expresion }
       turns.push(turno)
       onEvent?.({ tipo: "turno", turno })
     }

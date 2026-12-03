@@ -40,6 +40,11 @@ declare module "react" {
 type Props = {
   mood: FaceMood
   gesture?: FaceGesture | null
+  /**
+   * Expresión del turno visible (la elige el modelo). La clave cambia al mostrar otro turno,
+   * así que se vuelve a reproducir al avanzar y al retroceder.
+   */
+  expression?: { action: BoopFaceAction; key: string } | null
   color: string
   eyeColor: string
   size?: number
@@ -49,7 +54,7 @@ type Props = {
 
 const HAIR_ID = "fighter-hair"
 
-export function RobotFace({ mood, gesture, color, eyeColor, size = 96, hair }: Props) {
+export function RobotFace({ mood, gesture, expression, color, eyeColor, size = 96, hair }: Props) {
   const ref = useRef<BoopFace>(null)
   const [ready, setReady] = useState(false)
 
@@ -78,6 +83,13 @@ export function RobotFace({ mood, gesture, color, eyeColor, size = 96, hair }: P
   useEffect(() => {
     if (ready && gesture) void ref.current?.play(gesture.action)
   }, [gesture, ready])
+
+  // avatar.play(turno.expresion): solo depende de la clave, no del objeto (que se recrea en cada render).
+  const expressionKey = expression?.key
+  const expressionAction = expression?.action
+  useEffect(() => {
+    if (ready && expressionKey && expressionAction) void ref.current?.play(expressionAction)
+  }, [expressionKey, expressionAction, ready])
 
   // Pelo: se (re)dibuja al cambiar de nivel, dentro de la cabeza del robot.
   const hairWho = hair?.who

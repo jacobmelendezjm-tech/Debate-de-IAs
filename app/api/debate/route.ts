@@ -1,14 +1,20 @@
 import { profileSummary, runDebate, validateConfig, type DebateConfig } from "@/lib/debate"
 import { PROFILES, type DebateError, type DebateEvent, type DebateTurn } from "@/lib/profiles"
-import { DebateCancelled, ProviderError, checkOllama } from "@/lib/providers"
+import { DebateCancelled, ProviderError, checkOllama, serverOllamaReachable } from "@/lib/providers"
+import { EXPRESSIONS } from "@/lib/expressions"
 
 // El debate (6 turnos + síntesis en Ollama) puede superar el límite por defecto de Vercel.
 export const maxDuration = 300
 
-/** GET /api/debate → catálogo de perfiles válidos. */
+/**
+ * GET /api/debate → catálogo de perfiles y de expresiones, y dónde conviene moderar:
+ * "servidor" si OLLAMA_URL apunta a un Ollama accesible desde Vercel (Ollama Cloud o un túnel).
+ */
 export function GET() {
   return Response.json({
     perfiles: PROFILES.map(({ id, nombre, descripcion }) => ({ id, nombre, descripcion })),
+    expresiones: EXPRESSIONS,
+    moderacion_por_defecto: serverOllamaReachable() ? "servidor" : "navegador",
   })
 }
 

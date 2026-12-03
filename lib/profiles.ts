@@ -3,6 +3,8 @@
  * el servidor (para validar y construir los prompts) como la UI (para los selectores).
  */
 
+import type { Expression } from "./expressions"
+
 export type Debater = "openai" | "mistral"
 export type Part = Debater | "ollama"
 
@@ -15,6 +17,11 @@ export type Profile = {
   descripcion: string
   /** Instrucciones que se añaden al mensaje `system` del modelo que tenga este perfil. */
   instrucciones: string
+  /**
+   * Cómo suele expresarse esta personalidad: orienta (sin imponer) la elección del campo
+   * `expresion`, que el modelo decide en cada turno según lo que responde.
+   */
+  expresiones: string
 }
 
 /** Las ocho personalidades de la consigna. El `id` es lo que se envía a la API. */
@@ -26,6 +33,8 @@ export const PROFILES: Profile[] = [
     instrucciones:
       "Tu personalidad es analítica. Divides el problema en partes, razonas paso a paso " +
       "y dices explícitamente qué supuestos sostienen tu argumento.",
+    expresiones:
+      "Suele usar inspect al examinar un supuesto, think o ponder al razonar, affirm si el rival aporta un dato sólido y dizzy si detecta una contradicción.",
   },
   {
     id: "esceptica",
@@ -34,6 +43,8 @@ export const PROFILES: Profile[] = [
     instrucciones:
       "Tu personalidad es escéptica. Cuestionas las afirmaciones de tu rival, pides evidencias " +
       "concretas y buscas contraejemplos que las pongan a prueba.",
+    expresiones:
+      "Suele usar wary al poner en duda una afirmación, inspect al pedir evidencias, refuse al rechazar un argumento sin pruebas y affirm cuando el rival aporta una evidencia convincente.",
   },
   {
     id: "pragmatica",
@@ -42,6 +53,8 @@ export const PROFILES: Profile[] = [
     instrucciones:
       "Tu personalidad es pragmática. Propones soluciones aplicables y explicas cómo llevarlas " +
       "a la práctica: qué pasos, quién los da y con qué recursos.",
+    expresiones:
+      "Suele usar input al proponer pasos concretos, affirm al aceptar una medida viable, bored ante teorías sin aplicación y success cuando su plan queda claro.",
   },
   {
     id: "creativa",
@@ -50,6 +63,8 @@ export const PROFILES: Profile[] = [
     instrucciones:
       "Tu personalidad es creativa. Exploras alternativas poco habituales que nadie ha planteado " +
       "y las ilustras con un ejemplo concreto o una escena imaginada.",
+    expresiones:
+      "Suele usar wink o random al proponer una idea inesperada, surprise ante algo nuevo, bounce cuando se entusiasma y wake al dar un giro al debate.",
   },
   {
     id: "empatica",
@@ -58,6 +73,8 @@ export const PROFILES: Profile[] = [
     instrucciones:
       "Tu personalidad es empática. Examinas cómo afectaría cada decisión a las personas " +
       "implicadas (quién gana, quién pierde y cómo se sentiría) y lo pones en el centro.",
+    expresiones:
+      "Suele usar love al defender a las personas afectadas, observe al describir cómo se sienten, failure si reconoce un daño y bow al mostrar respeto al rival.",
   },
   {
     id: "estratega",
@@ -66,6 +83,8 @@ export const PROFILES: Profile[] = [
     instrucciones:
       "Tu personalidad es estratega. Comparas las consecuencias a corto y a largo plazo " +
       "y estableces prioridades claras sobre qué importa primero.",
+    expresiones:
+      "Suele usar ponder al comparar plazos, think al priorizar, smug cuando su estrategia es clara y waiting-wrap al cerrar un razonamiento.",
   },
   {
     id: "pedagogica",
@@ -74,6 +93,8 @@ export const PROFILES: Profile[] = [
     instrucciones:
       "Tu personalidad es pedagógica. Explicas las ideas con ejemplos sencillos y cotidianos " +
       "y planteas alguna pregunta que ayude a entenderlas.",
+    expresiones:
+      "Suele usar input al poner un ejemplo, waiting-wave al lanzar una pregunta, affirm al validar una idea y success cuando la explicación queda clara.",
   },
   {
     id: "conciliadora",
@@ -82,6 +103,8 @@ export const PROFILES: Profile[] = [
     instrucciones:
       "Tu personalidad es conciliadora. Reconoces lo que tiene de razonable la postura de tu " +
       "rival, buscas puntos en común y propones un acuerdo entre las dos posturas.",
+    expresiones:
+      "Suele usar bow y affirm al reconocer lo razonable del rival, smug-bounce al proponer un acuerdo, shake ante un ataque personal y love al buscar puntos en común.",
   },
 ]
 
@@ -106,10 +129,17 @@ export const MAX_QUESTION_LENGTH = 500
 /** Cuerpo de la respuesta correcta de POST /api/debate. */
 export type DebateTurn = {
   numero: number
+  /** Qué participante generó el turno: lo pone el servidor, no el modelo. */
   quien: Debater
+  /** Versión del modelo (p. ej. gpt-4o-mini): la pone el servidor. */
   modelo: string
+  /** Personalidad elegida por el usuario: la pone el servidor a partir de la configuración. */
   perfil: string
+  personalidad: string
+  /** Lo genera el modelo. */
   texto: string
+  /** Lo elige el modelo según su respuesta; validado en el servidor (si no es del catálogo, idle). */
+  expresion: Expression
 }
 
 export type ModeratorSynthesis = {
@@ -118,6 +148,8 @@ export type ModeratorSynthesis = {
   acuerdos: string[]
   desacuerdos: string[]
   cuestion_abierta: string
+  /** Expresión que elige la moderadora para presentar la conclusión. */
+  expresion: Expression
 }
 
 /**

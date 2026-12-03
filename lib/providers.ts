@@ -4,6 +4,7 @@
  */
 import { MODERATION_ATTEMPTS, MODERATION_OPTIONS, SYNTHESIS_SCHEMA, parseSynthesis, type Synthesis } from "./moderation"
 import type { ChatMessage, Part } from "./profiles"
+import { TURN_SCHEMA, TextFieldStream, parseTurnReply } from "./turn-reply"
 
 export type FailureKind =
   | "configuracion" // falta una variable de entorno (p. ej. la API key)
@@ -188,18 +189,29 @@ async function chatOpenAICompatible(
     throw new ProviderError(part, "configuracion", `Falta ${keyName} en el entorno del servidor`)
   }
   const ms = timeoutMs("PROVIDER_TIMEOUT_MS", 30_000)
+  // Salida estructurada { texto, expresion }. OpenAI admite un esquema estricto (la expresión
+  // queda limitada al catálogo); Mistral, el modo JSON (el catálogo va en el prompt).
+  const response_format =
+    part === "openai"
+      ? { type: "json_schema", json_schema: { name: "turno", strict: true, schema: TURN_SCHEMA } }
+      : { type: "json_object" }
   const init = (stream: boolean): RequestInit => ({
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({ model, messages, temperature: 0.9, max_tokens: 300, stream }),
+    body: JSON.stringify({ model, messages, temperature: 0.9, max_tokens: 400, stream, response_format }),
   })
 
   let raw: string
   if (onDelta) {
     const { res, started } = await openProvider(part, model, url, init(true), ms, { context, cancel })
     if (!res.body) throw new ProviderError(part, "respuesta_invalida", `${LABEL[part]} no devolvió cuerpo`)
+    // Al navegador solo se reenvía el valor de "texto", no el JSON en bruto.
+    const field = new TextFieldStream()
     try {
-      raw = await readChatStream(res.body, onDelta)
+      raw = await readChatStream(res.body, (fragment) => {
+        const text = field.push(fragment)
+        if (text) onDelta(text)
+      })
     } catch (err) {
       throw fetchFailure(part, err, ms, started, cancel)
     }
@@ -209,9 +221,13 @@ async function chatOpenAICompatible(
     }
     raw = data.choices?.[0]?.message?.content ?? ""
   }
-  const text = cleanReply(raw)
-  if (!text) throw new ProviderError(part, "respuesta_invalida", `${LABEL[part]} devolvió una respuesta vacía`)
-  return text
+  const reply = parseTurnReply(raw)
+  const texto = cleanReply(reply.texto)
+  if (!texto) throw new ProviderError(part, "respuesta_invalida", `${LABEL[part]} devolvió una respuesta vacía`)
+  if (!reply.json) console.warn(`[debate] ! ${part.padEnd(7)} no devolvió JSON válido: se conserva el texto y expresion=idle`)
+  else if (reply.expresion === "idle") console.log(`[debate] · ${part.padEnd(7)} expresion=idle`)
+  else console.log(`[debate] · ${part.padEnd(7)} expresion=${reply.expresion}`)
+  return { texto, expresion: reply.expresion }
 }
 
 export const OPENAI_MODEL = () => process.env.OPENAI_MODEL ?? "gpt-4o-mini"
@@ -243,6 +259,24 @@ export function chatMistral(messages: ChatMessage[], context: string, opts?: Cha
 }
 
 const ollamaBase = () => (process.env.OLLAMA_URL ?? "http://localhost:11434").replace(/\/+$/, "")
+/**
+ * Cabeceras para Ollama. Con OLLAMA_API_KEY se envía como Bearer: sirve para Ollama Cloud
+ * (OLLAMA_URL=https://ollama.com) o para un túnel/proxy protegido con token. Así la moderación
+ * en el servidor funciona desde Vercel sin depender del ordenador de quien abre la web.
+ */
+function ollamaHeaders(json = false): Record<string, string> {
+  const key = process.env.OLLAMA_API_KEY
+  return {
+    ...(json ? { "Content-Type": "application/json" } : {}),
+    ...(key ? { Authorization: `Bearer ${key}` } : {}),
+  }
+}
+
+/** true si el servidor tiene un Ollama accesible desde Vercel (no localhost): la UI modera en el servidor. */
+export function serverOllamaReachable() {
+  const url = process.env.OLLAMA_URL
+  return !!url && !/localhost|127\.0\.0\.1/.test(url)
+}
 
 /**
  * Comprobación previa (sin coste): Ollama responde y tiene el modelo descargado.
@@ -254,11 +288,13 @@ export async function checkOllama() {
     "ollama",
     model,
     `${ollamaBase()}/api/tags`,
-    { method: "GET" },
+    { method: "GET", headers: ollamaHeaders() },
     timeoutMs("OLLAMA_CHECK_TIMEOUT_MS", 5_000),
     { context: "comprobación previa" }
   )) as { models?: { name?: string }[] }
   const names = (data.models ?? []).map((m) => m.name)
+  // En Ollama Cloud el catálogo no lista todos los modelos alojados: basta con que la clave sea válida.
+  if (process.env.OLLAMA_API_KEY) return
   if (!names.includes(model) && !names.includes(`${model}:latest`)) {
     throw new ProviderError(
       "ollama",
@@ -295,7 +331,7 @@ async function moderateOnce(
     `${base}/api/chat`,
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: ollamaHeaders(true),
       body: JSON.stringify({
         model,
         messages,

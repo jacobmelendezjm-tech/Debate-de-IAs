@@ -24,6 +24,9 @@ import {
   type ModeratorSynthesis,
 } from "@/lib/profiles"
 import { readNdjson } from "@/lib/ndjson"
+import { EXPRESSION_LABELS, type Expression } from "@/lib/expressions"
+import { DEMO_QUESTION, DEMO_SYNTHESIS, DEMO_TURNS } from "@/lib/expression-demo"
+import { MAX_LEVEL } from "@/components/debate/hair"
 import { MODERATION_ATTEMPTS, parseSynthesis } from "@/lib/moderation"
 import {
   BROWSER_OLLAMA_MODEL,
@@ -68,6 +71,25 @@ const FACE_COLOR = { openai: "#17181f", mistral: "#1c1716", deepseek: "#1a1a1a" 
 
 type Speaker = Debater | "deepseek"
 type Filter = "todos" | Debater
+/** Turno que muestra el visor. En el modo de prueba también habla la moderadora. */
+type ViewTurn = Omit<DebateTurn, "quien"> & { quien: Speaker }
+
+const SPEAKERS: Record<Speaker, { nombre: string; color: string }> = {
+  openai: DEBATERS.openai,
+  mistral: DEBATERS.mistral,
+  deepseek: { nombre: "DeepSeek", color: MODERATOR.color },
+}
+
+/** Turnos del modo de prueba, con la misma forma que los de un debate real. */
+const DEMO_VIEW_TURNS: ViewTurn[] = DEMO_TURNS.map((t, i) => ({
+  numero: i + 1,
+  quien: t.quien,
+  modelo: "modo de prueba",
+  perfil: t.personalidad,
+  personalidad: t.personalidad,
+  texto: t.texto,
+  expresion: t.expresion,
+}))
 type ModerationMessages = NonNullable<DebateResponse["moderadora_pendiente"]>["messages"]
 type DebateRequest = { pregunta: string; perfiles: Record<Debater, string>; moderacion: Moderacion }
 
@@ -78,6 +100,7 @@ const FILTERS: { value: Filter; label: string }[] = [
 ]
 
 function profileName(id: string) {
+  if (id === "moderadora") return "Moderadora"
   return PROFILES.find((p) => p.id === id)?.nombre ?? id
 }
 
@@ -98,7 +121,9 @@ export function DebateCard() {
 
   // ── Debate recibido ──
   const [asked, setAsked] = useState<DebateRequest | null>(null)
-  const [turns, setTurns] = useState<DebateTurn[]>([])
+  const [turns, setTurns] = useState<ViewTurn[]>([])
+  /** Modo de prueba de las 28 expresiones (debate de ejemplo, sin llamar a los modelos). */
+  const [demo, setDemo] = useState(false)
   const [typing, setTyping] = useState<Speaker | null>(null)
   // Efecto de escritura: los fragmentos se muestran a ritmo de tecleo y cada turno, al
   // terminar de escribirse, pasa a la lista de turnos.
@@ -122,7 +147,6 @@ export function DebateCard() {
 
   // ── Avatares ──
   const [gestures, setGestures] = useState<Partial<Record<Speaker, FaceGesture>>>({})
-  const [doneFace, setDoneFace] = useState(false)
 
   const abortRef = useRef<AbortController | null>(null)
   const viewerRef = useRef<HTMLDivElement>(null)
@@ -131,7 +155,18 @@ export function DebateCard() {
     const local = ["localhost", "127.0.0.1"].includes(window.location.hostname)
     // eslint-disable-next-line react-hooks/set-state-in-effect -- depende de window, solo existe en el cliente
     if (local) setModeracion("servidor")
+    // Si el servidor tiene un Ollama accesible desde internet (Ollama Cloud o un túnel), modera él:
+    // así cualquier visitante puede hacer un debate real sin tener Ollama en su ordenador.
+    fetch("/api/debate")
+      .then((r) => r.json())
+      .then((d: { moderacion_por_defecto?: Moderacion }) => {
+        if (d.moderacion_por_defecto === "servidor") setModeracion("servidor")
+      })
+      .catch(() => {})
+    // Enlace directo al modo de prueba: /?prueba=1
+    if (new URLSearchParams(window.location.search).has("prueba")) startDemo()
     return () => abortRef.current?.abort()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo al montar
   }, [])
 
   const allTurns = turns.length ? turns : (error?.turnos_completados ?? [])
@@ -144,7 +179,7 @@ export function DebateCard() {
   const liveDraft = live && draft && matches(draft.quien) ? draft : null
   const liveTyping = live && !draft && typing !== "deepseek" && matches(typing) ? (typing as Debater) : null
   const current = liveDraft || liveTyping ? null : (visible[index] ?? null)
-  const viewedSpeaker: Debater | null = liveDraft?.quien ?? liveTyping ?? current?.quien ?? null
+  const viewedSpeaker: Speaker | null = liveDraft?.quien ?? liveTyping ?? current?.quien ?? null
 
   const currentText = visible[index]?.texto ?? ""
 
@@ -224,6 +259,7 @@ export function DebateCard() {
 
     // Reinicio del debate anterior: turno, filtro y reproducción.
     setRunning(true)
+    setDemo(false)
     setAsked(req)
     setTurns([])
     typewriter.start()
@@ -237,7 +273,6 @@ export function DebateCard() {
     setPos(0)
     setFollow(true)
     setPlaying(false)
-    setDoneFace(false)
     // El campo de texto se desactiva: el foco pasa al visor para seguir con el teclado (← →).
     requestAnimationFrame(() => viewerRef.current?.focus())
 
@@ -296,7 +331,7 @@ export function DebateCard() {
       // Espera a que el último turno termine de escribirse antes de la síntesis.
       await typewriter.drained(signal)
       setTyping(null)
-      if (final.moderadora) setModeradora(final.moderadora)
+      if (final.moderadora) showVerdict(final.moderadora)
 
       // 3. Modo navegador: el navegador envía el diálogo a su Ollama local, en streaming.
       //    Mientras tanto, los turnos ya recibidos se pueden recorrer.
@@ -305,7 +340,6 @@ export function DebateCard() {
         if (ollamaIssue) throw ollamaIssue
         await moderateInBrowser(final.moderadora_pendiente.messages, signal)
       }
-      setDoneFace(true)
     } catch (err) {
       if ((err as Error).name === "AbortError") {
         typewriter.stop()
@@ -339,7 +373,7 @@ export function DebateCard() {
         if (attempt >= MODERATION_ATTEMPTS) throw new OllamaBrowserError((err as Error).message, "respuesta_invalida")
       }
     }
-    setModeradora({ quien: "deepseek", modelo: BROWSER_OLLAMA_MODEL, ...synthesis })
+    showVerdict({ quien: "deepseek", modelo: BROWSER_OLLAMA_MODEL, ...synthesis })
     setPendingMod(null)
   }
 
@@ -358,7 +392,6 @@ export function DebateCard() {
       await checkOllamaFromBrowser(controller.signal)
       setPhase("")
       await moderateInBrowser(messages, controller.signal)
-      setDoneFace(true)
     } catch (err) {
       if ((err as Error).name === "AbortError") setNotice("Veredicto detenido.")
       else if (err instanceof OllamaBrowserError) setError({ error: err.message, fallo: "ollama", tipo: err.tipo })
@@ -368,6 +401,33 @@ export function DebateCard() {
       setTyping(null)
       setPhase("")
     }
+  }
+
+  /** Muestra el veredicto y reproduce en DeepSeek la expresión que ha elegido: avatar.play(expresion). */
+  function showVerdict(m: ModeratorSynthesis) {
+    setModeradora(m)
+    setGestures((g) => ({ ...g, deepseek: { action: m.expresion, key: Date.now() } }))
+  }
+
+  /** Modo de prueba: carga el debate de ejemplo y lo reproduce con la misma lógica que uno real. */
+  function startDemo() {
+    abortRef.current?.abort()
+    typewriter.stop()
+    setDemo(true)
+    setRunning(false)
+    setAsked({ pregunta: DEMO_QUESTION, perfiles: { openai: "analitica", mistral: "esceptica" }, moderacion })
+    setTurns(DEMO_VIEW_TURNS)
+    setTyping(null)
+    setError(null)
+    setNotice("")
+    setPendingMod(null)
+    setModeradora({ quien: "deepseek", modelo: "modo de prueba", ...DEMO_SYNTHESIS })
+    setModeradaEn(null)
+    setFilter("todos")
+    setFollow(false)
+    setPos(0)
+    setPlaying(true)
+    requestAnimationFrame(() => viewerRef.current?.focus())
   }
 
   function onSubmit(e: React.FormEvent) {
@@ -390,16 +450,21 @@ export function DebateCard() {
   const failedPart = error?.fallo === "ollama" ? "deepseek" : error?.fallo
   function moodOf(who: Speaker): FaceMood {
     if (failedPart === who) return "failure"
-    if (who === "deepseek") {
-      if (running && typing === "deepseek") return "waiting"
-      return doneFace && moderadora ? "success" : "idle"
-    }
+    if (who === "deepseek") return running && typing === "deepseek" ? "waiting" : "idle"
     if (running) {
       if (draft?.quien === who) return "speaking"
       if (typing === who) return "waiting"
-      return "idle"
     }
-    return playing && viewedSpeaker === who ? "speaking" : "idle"
+    // Turno ya escrito: la cara la pone la expresión que eligió el modelo (expressionOf).
+    return "idle"
+  }
+  /**
+   * avatar.play(turno.expresion) en el avatar del modelo que generó el turno visible.
+   * La clave incluye el número de turno: se reproduce al avanzar, al retroceder y en la reproducción automática.
+   */
+  function expressionOf(who: Speaker) {
+    if (!current || current.quien !== who) return null
+    return { action: current.expresion as Expression, key: `${demo ? "demo" : "debate"}-${current.numero}` }
   }
   const activeSpeaker: Speaker | null = running
     ? (draft?.quien ?? typing ?? null)
@@ -415,7 +480,7 @@ export function DebateCard() {
       ? moderadora
         ? 1
         : 0
-      : allTurns.filter((t) => t.quien === who && t.numero <= uptoNumero).length
+      : Math.min(MAX_LEVEL[who], allTurns.filter((t) => t.quien === who && t.numero <= uptoNumero).length)
   // Poder de argumento: base más lo que cada uno ha argumentado (longitud de sus turnos) hasta
   // el turno visto. Es solo un marcador de espectáculo, no una evaluación del debate.
   const powerOf = (who: Speaker) =>
@@ -538,6 +603,15 @@ export function DebateCard() {
               </button>
             )}
           </div>
+          <div className="neu-demo-row">
+            <button type="button" className="neu-soft neu-demo" onClick={startDemo} disabled={running}>
+              🎭 Probar las 28 expresiones
+            </button>
+            <span className="neu-hint">
+              Debate de ejemplo con un turno por expresión, sin llamar a los modelos. También en{" "}
+              <a href="?prueba=1">?prueba=1</a>.
+            </span>
+          </div>
           <p id="pregunta-ayuda" className="neu-hint">
             {running
               ? "El envío está desactivado mientras se genera el debate."
@@ -556,12 +630,22 @@ export function DebateCard() {
             <FighterCard
               key={who}
               who={who}
-              name={who === "deepseek" ? "DeepSeek" : DEBATERS[who].nombre}
-              role={who === "deepseek" ? "Árbitra" : profileName(persona[who])}
+              name={SPEAKERS[who].nombre}
+              role={who === "deepseek" ? "Moderadora" : profileName(persona[who])}
               level={levelOf(who)}
               power={powerOf(who)}
               mood={moodOf(who)}
               gesture={gestures[who]}
+              expression={expressionOf(who)}
+              activeLabel={
+                running && (draft?.quien === who || typing === who)
+                  ? who === "deepseek"
+                    ? "Deliberando…"
+                    : "Escribiendo…"
+                  : who === "deepseek"
+                    ? "Modera ahora"
+                    : "Turno activo"
+              }
               active={activeSpeaker === who}
               faceColor={FACE_COLOR[who]}
               textColor={who === "deepseek" ? MODERATOR.color : DEBATERS[who].color}
@@ -616,14 +700,25 @@ export function DebateCard() {
                 className={`round-banner ${current.quien}`}
                 aria-hidden
               >
-                Ronda {Math.ceil(current.numero / 2)} · ¡Ataca {DEBATERS[current.quien].nombre}!
+                {demo
+                  ? `${EXPRESSION_LABELS[current.expresion as Expression] ?? current.expresion} · ${SPEAKERS[current.quien].nombre}`
+                  : current.quien === "deepseek"
+                    ? "¡Habla la moderadora!"
+                    : `Ronda ${Math.ceil(current.numero / 2)} · ¡Ataca ${SPEAKERS[current.quien].nombre}!`}
               </span>
             )}
             {current ? (
-              <TurnView key={current.numero} t={current} />
+              <TurnView key={current.numero} t={current} total={allTurns.length} demo={demo} />
             ) : liveDraft ? (
               <TurnView
-                t={{ ...liveDraft, modelo: "", perfil: persona[liveDraft.quien] }}
+                t={{
+                  ...liveDraft,
+                  modelo: "",
+                  perfil: persona[liveDraft.quien],
+                  personalidad: persona[liveDraft.quien],
+                  expresion: "input",
+                }}
+                total={ROUNDS * 2}
                 writing
               />
             ) : liveTyping ? (
@@ -797,8 +892,19 @@ export function DebateCard() {
   )
 }
 
-function TurnView({ t, writing = false }: { t: DebateTurn; writing?: boolean }) {
-  const d = DEBATERS[t.quien]
+function TurnView({
+  t,
+  total,
+  demo = false,
+  writing = false,
+}: {
+  t: ViewTurn
+  total: number
+  demo?: boolean
+  writing?: boolean
+}) {
+  const d = SPEAKERS[t.quien]
+  const expr = t.expresion as Expression
   return (
     <article className={`neu-turn-card ${t.quien}${writing ? " writing" : ""}`}>
       <header className="neu-turn-head">
@@ -807,9 +913,14 @@ function TurnView({ t, writing = false }: { t: DebateTurn; writing?: boolean }) 
         </span>
         <span className="neu-tag">{profileName(t.perfil)}</span>
         <span className="neu-turn">
-          Turno {t.numero} de {ROUNDS * 2} del debate
+          Turno {t.numero} de {total} {demo ? "de la prueba" : "del debate"}
           {writing && " · escribiendo"}
         </span>
+        {!writing && (
+          <span className="neu-expr" title="Expresión elegida por el modelo para este turno">
+            {EXPRESSION_LABELS[expr] ?? expr} <code>{expr}</code>
+          </span>
+        )}
       </header>
       <p>
         {/* Mientras se escribe, se quitan los asteriscos de markdown que el texto final ya no lleva. */}
