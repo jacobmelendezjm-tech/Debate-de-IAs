@@ -827,3 +827,39 @@
   100% { opacity: 0; transform: translateX(70%) skewX(-20deg); visibility: hidden; }
 }
 @media (prefers-reduced-motion: reduce) { .round-banner { animation: banner-still 1.2s forwards; } }
+
+/* ══ Cartel de victoria tras el veredicto ══ */
+.fighter-victory {
+  position: absolute; left: 50%; top: -2px; z-index: 7; pointer-events: none; white-space: nowrap;
+  font-family: var(--font-shout), sans-serif; font-size: 1.7rem; letter-spacing: 0.06em; text-transform: uppercase; line-height: 1.1;
+  padding: 2px 14px; border: 3px solid var(--ink); border-radius: 10px;
+  transform: translateX(-50%) rotate(-7deg);
+  animation: victory-in 0.6s cubic-bezier(.2, 1.6, .4, 1) both, victory-glow 1.4s ease-in-out 0.6s infinite;
+}
+.fighter-victory.win {
+  color: #fff; -webkit-text-stroke: 1px var(--ink);
+  background: linear-gradient(180deg, #ffe066, var(--gold) 55%, #d99200);
+  box-shadow: 4px 4px 0 var(--ink), 0 0 18px rgba(245, 180, 0, 0.8);
+}
+.fighter-victory.draw { font-size: 1.3rem; color: var(--ink); background: #fff; box-shadow: 4px 4px 0 var(--ink); }
+@keyframes victory-in {
+  0% { opacity: 0; transform: translateX(-50%) translateY(-30px) scale(2.4) rotate(-20deg); }
+  100% { opacity: 1; transform: translateX(-50%) rotate(-7deg); }
+}
+@keyframes victory-glow { 50% { filter: brightness(1.15) drop-shadow(0 0 8px rgba(255, 224, 102, 0.9)); } }
+/* La tarjeta del ganador lleva borde dorado */
+.fighter.winner { border-color: var(--ink); box-shadow: 5px 5px 0 var(--gold), 9px 9px 18px var(--neu-dark), -8px -8px 16px var(--neu-light); }
+.fighter.winner .fighter-burst { display: none; }
+/* Línea del ganador en el veredicto */
+.neu-winner {
+  display: block; padding: 10px 14px; border-radius: 14px; background: #fff7dc; border: 2px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--gold); font-size: 0.95rem; line-height: 1.45;
+}
+.neu-winner strong { font-family: var(--font-display), sans-serif; font-weight: 400; font-size: 1.15rem; letter-spacing: 0.04em; text-transform: uppercase; }
+@media (max-width: 640px) {
+  .fighter-victory { font-size: 1.05rem; padding: 1px 7px; border-width: 2px; }
+  .fighter-victory.draw { font-size: 0.9rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fighter-victory { animation: none; }
+}

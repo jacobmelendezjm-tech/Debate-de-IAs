@@ -19,6 +19,8 @@ type Props = {
   expression?: { action: BoopFaceAction; key: string } | null
   /** Etiqueta de texto del turno activo: indica quién habla también sin animaciones. */
   activeLabel?: string
+  /** Resultado tras el veredicto de la moderadora: cartel de victoria o de empate. */
+  victory?: "win" | "draw" | null
   active: boolean
   faceColor: string
   /** Color del nombre: más oscuro que el ki, para que se lea sobre el fondo claro. */
@@ -41,6 +43,7 @@ export function FighterCard({
   gesture,
   expression,
   activeLabel,
+  victory,
   active,
   faceColor,
   textColor,
@@ -108,7 +111,7 @@ export function FighterCard({
   return (
     <figure
       ref={cardRef}
-      className={`fighter ${who}${active ? " on" : ""}`}
+      className={`fighter ${who}${active ? " on" : ""}${victory === "win" ? " winner" : ""}`}
       data-level={level}
       data-max={level >= max ? "" : undefined}
       style={{ "--ki": ki } as React.CSSProperties}
@@ -156,6 +159,11 @@ export function FighterCard({
             ¡{levelName}!
           </span>
         )}
+        {victory && (
+          <span className={`fighter-victory ${victory}`} aria-hidden>
+            {victory === "win" ? "Victory" : "Empate"}
+          </span>
+        )}
         {shout && (
           <span key={shout.id} className="fighter-shout" aria-hidden onAnimationEnd={() => setShout(null)}>
             {shout.text}
@@ -169,6 +177,9 @@ export function FighterCard({
         <span className={`fighter-role${who === "deepseek" ? " moderator" : ""}`}>{role}</span>
         {/* Etiqueta de texto: con movimiento reducido sigue indicando quién habla. */}
         {active && activeLabel && <span className="fighter-now">{activeLabel}</span>}
+        {victory && (
+          <span className="sr-only">{victory === "win" ? `${name} gana el debate` : "Empate"}</span>
+        )}
         <span className="fighter-power" aria-label={`Poder de ${name}: ${formatPower(power)}`}>
           <small>Poder</small> {formatPower(shownPower)}
         </span>

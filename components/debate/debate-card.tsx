@@ -472,6 +472,15 @@ export function DebateCard() {
 
   const persona = asked?.perfiles ?? perfiles
 
+  // Cartel de victoria: tras el veredicto, sobre quien DeepSeek ha declarado ganador (o empate).
+  // En el modo de prueba aparece al llegar al último turno, como en un debate real.
+  const showResult = !!moderadora && !running && (!demo || index >= last)
+  function victoryOf(who: Speaker): "win" | "draw" | null {
+    if (!showResult || !moderadora || who === "deepseek") return null
+    if (moderadora.ganador === "empate") return "draw"
+    return moderadora.ganador === who ? "win" : null
+  }
+
   // Transformaciones: cada debatiente sube un nivel por intervención, contando solo hasta el
   // turno que se está viendo (al navegar hacia atrás, vuelve al nivel que tenía entonces).
   const uptoNumero = current?.numero ?? Infinity
@@ -636,6 +645,7 @@ export function DebateCard() {
               mood={moodOf(who)}
               gesture={gestures[who]}
               expression={expressionOf(who)}
+              victory={victoryOf(who)}
               activeLabel={
                 running && (draft?.quien === who || typing === who)
                   ? who === "deepseek"
@@ -842,6 +852,22 @@ export function DebateCard() {
               <span className="verdict-stamp" aria-hidden>
                 ¡Veredicto!
               </span>
+            )}
+            {moderadora && (
+              <p className={`neu-winner ${moderadora.ganador}`}>
+                <span aria-hidden>🏆</span>{" "}
+                {moderadora.ganador === "empate" ? (
+                  <strong>Empate</strong>
+                ) : (
+                  <>
+                    Gana{" "}
+                    <strong style={{ color: SPEAKERS[moderadora.ganador].color }}>
+                      {SPEAKERS[moderadora.ganador].nombre}
+                    </strong>
+                  </>
+                )}
+                {moderadora.motivo_ganador && <span> · {moderadora.motivo_ganador}</span>}
+              </p>
             )}
             {moderadora ? (
               <div className="neu-synthesis-grid">

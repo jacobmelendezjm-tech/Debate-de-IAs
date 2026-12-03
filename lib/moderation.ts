@@ -5,7 +5,19 @@
 import { DEBATERS, type ChatMessage, type DebateTurn } from "./profiles"
 import { EXPRESSIONS, EXPRESSION_GUIDE, toExpression, type Expression } from "./expressions"
 
-export type Synthesis = { acuerdos: string[]; desacuerdos: string[]; cuestion_abierta: string; expresion: Expression }
+export type Ganador = "openai" | "mistral" | "empate"
+export const GANADORES: Ganador[] = ["openai", "mistral", "empate"]
+
+export type Synthesis = {
+  acuerdos: string[]
+  desacuerdos: string[]
+  cuestion_abierta: string
+  expresion: Expression
+  /** Quién ha argumentado mejor según la moderadora (o empate). */
+  ganador: Ganador
+  /** Una frase que justifica la decisión. */
+  motivo_ganador: string
+}
 
 /** Esquema que Ollama obliga a cumplir a la moderadora (parámetro `format`, structured outputs). */
 // Los límites (maxItems, maxLength) se convierten en gramática: el modelo no puede superarlos,
@@ -18,8 +30,10 @@ export const SYNTHESIS_SCHEMA = {
     desacuerdos: { type: "array", items: POINT, minItems: 1, maxItems: 3 },
     cuestion_abierta: { type: "string", minLength: 10, maxLength: 220 },
     expresion: { type: "string", enum: [...EXPRESSIONS] },
+    ganador: { type: "string", enum: GANADORES },
+    motivo_ganador: { type: "string", minLength: 10, maxLength: 220 },
   },
-  required: ["acuerdos", "desacuerdos", "cuestion_abierta", "expresion"],
+  required: ["acuerdos", "desacuerdos", "cuestion_abierta", "expresion", "ganador", "motivo_ganador"],
 }
 
 /**
@@ -49,7 +63,11 @@ export function moderatorMessages(pregunta: string, turns: DebateTurn[]): ChatMe
         "Analiza SOLO lo que se ha dicho en las intervenciones y devuelve un JSON con: " +
         '"acuerdos" (lista de 1 a 3 puntos en los que ambos coinciden), ' +
         '"desacuerdos" (lista de 1 a 3 puntos en los que discrepan, indicando la postura de cada uno), ' +
-        '"cuestion_abierta" (UNA sola pregunta breve, de menos de 30 palabras, que el debate deja sin resolver) y ' +
+        '"cuestion_abierta" (UNA sola pregunta breve, de menos de 30 palabras, que el debate deja sin resolver), ' +
+        '"ganador" ("openai" o "mistral" según quién haya argumentado mejor: más evidencias, mejor respuesta a las ' +
+        'objeciones del rival y más coherencia. DEBES elegir un ganador; usa "empate" solo en el caso excepcional ' +
+        'de que sea imposible distinguir quién argumentó mejor), ' +
+        '"motivo_ganador" (una frase que justifique tu decisión) y ' +
         '"expresion" (la expresión de tu avatar al anunciar la conclusión, según cómo ha ido el debate: ' +
         "por ejemplo think o ponder si queda muy abierto, affirm o bow si hubo acuerdo, surprise si el resultado es inesperado). " +
         "Cada punto debe ocupar una sola frase. No repitas ideas. Escribe en español.\n\n" +
@@ -79,6 +97,9 @@ export function parseSynthesis(text: string): Synthesis {
     cuestion_abierta: String(parsed.cuestion_abierta ?? "").trim(),
     // Si falta o no es del catálogo: idle (se conserva el resto de la síntesis).
     expresion: toExpression(parsed.expresion),
+    // Si falta o no es válido: empate (nunca se inventa un ganador).
+    ganador: GANADORES.includes(parsed.ganador as Ganador) ? (parsed.ganador as Ganador) : "empate",
+    motivo_ganador: String(parsed.motivo_ganador ?? "").trim(),
   }
   if (!synthesis.acuerdos.length && !synthesis.desacuerdos.length && !synthesis.cuestion_abierta)
     throw new Error("La moderadora devolvió una síntesis vacía")

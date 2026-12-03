@@ -105,6 +105,10 @@ Los errores incluyen `turnos_completados` con lo que se generó antes del fallo.
 - **Reproducción:** al mostrar un turno, el avatar del modelo que lo generó ejecuta `avatar.play(turno.expresion)`. Vale para el turno recién recibido, para «Anterior», para «Siguiente» y para «Reproducir». Al llegar el veredicto, DeepSeek reproduce la expresión que ha elegido.
   - Mientras el modelo escribe, el servidor extrae en directo solo el valor de `texto`, así que nunca se ve el JSON.
   - Cada turno muestra una etiqueta con su expresión, por ejemplo «Recelo `wary`».
+- **Ganador del debate:** en su veredicto, DeepSeek también devuelve `ganador` (`openai`, `mistral` o, excepcionalmente, `empate`) y `motivo_ganador`.
+  - Si el valor no es válido, el servidor lo trata como empate: nunca se inventa un ganador.
+  - Tras el veredicto aparece un cartel «VICTORY» sobre el ganador, o «EMPATE» sobre los dos.
+  - En el veredicto se lee «🏆 Gana …» con el motivo.
 - **Modo de prueba de las 28 expresiones:** el botón «🎭 Probar las 28 expresiones» o el enlace [`/?prueba=1`](https://debate-ia-pi.vercel.app/?prueba=1) cargan un debate de ejemplo ([`lib/expression-demo.ts`](lib/expression-demo.ts)) con un turno por expresión, repartidos entre los tres avatares. Se reproduce con la misma lógica que un debate real y no llama a ningún modelo.
 - **Turno activo sin animaciones:** el avatar de quien habla muestra una etiqueta de texto («Turno activo», «Escribiendo…», «Modera ahora»). Así, con movimiento reducido, sigue quedando claro quién habla.
 - **DeepSeek desde cualquier ordenador:** si `OLLAMA_URL` apunta a un Ollama accesible desde Vercel (Ollama Cloud, `https://ollama.com`, con `OLLAMA_API_KEY`, o un túnel protegido con token), `GET /api/debate` devuelve `moderacion_por_defecto: "servidor"`. En ese caso la web modera en el servidor y cualquier visitante puede hacer un debate real sin tener Ollama.

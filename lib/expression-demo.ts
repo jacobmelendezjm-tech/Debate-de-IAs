@@ -51,4 +51,6 @@ export const DEMO_SYNTHESIS = {
   desacuerdos: ["OpenAI la extendería a los exámenes de desarrollo; Mistral la limitaría a los de tipo test."],
   cuestion_abierta: "¿Cómo se garantiza la equidad con el alumnado que escribe de forma poco habitual?",
   expresion: "think" as Expression,
+  ganador: "openai" as const,
+  motivo_ganador: "OpenAI aportó datos concretos (estudios piloto y margen de error) y respondió a todas las objeciones.",
 }

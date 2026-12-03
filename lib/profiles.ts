@@ -150,6 +150,9 @@ export type ModeratorSynthesis = {
   cuestion_abierta: string
   /** Expresión que elige la moderadora para presentar la conclusión. */
   expresion: Expression
+  /** Quién gana según la moderadora. */
+  ganador: "openai" | "mistral" | "empate"
+  motivo_ganador: string
 }
 
 /**
