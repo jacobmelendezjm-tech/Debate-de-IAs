@@ -117,7 +117,13 @@ export function FighterCard({ who, name, role, level, power, mood, gesture, acti
             </span>
           </>
         )}
-        {active && <span className="fighter-speedlines" aria-hidden />}
+        {/* Aura de ki en llamas: lenguas de fuego de energía que envuelven al luchador.
+            Se enciende al transformarse y arde con fuerza cuando es su turno. */}
+        <span className="fighter-ki-fire" aria-hidden>
+          {Array.from({ length: 9 }, (_, i) => (
+            <i key={i} />
+          ))}
+        </span>
         <RobotFace mood={mood} gesture={gesture} color={faceColor} eyeColor={ki} hair={{ who, level }} />
         {/* La clave cambia con el nivel: el rótulo se anima cada vez que se transforma. */}
         {level > 0 && (
