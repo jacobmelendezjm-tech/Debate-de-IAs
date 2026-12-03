@@ -65,6 +65,7 @@ const FACE_COLOR = { openai: "#17181f", mistral: "#1c1716", deepseek: "#1a1a1a" 
 
 type Speaker = Debater | "deepseek"
 type Filter = "todos" | Debater
+type ModerationMessages = NonNullable<DebateResponse["moderadora_pendiente"]>["messages"]
 type DebateRequest = { pregunta: string; perfiles: Record<Debater, string>; moderacion: Moderacion }
 
 const FILTERS: { value: Filter; label: string }[] = [
@@ -104,6 +105,8 @@ export function DebateCard() {
   const [moderadaEn, setModeradaEn] = useState<Moderacion | null>(null)
   const [error, setError] = useState<DebateError | null>(null)
   const [notice, setNotice] = useState("")
+  /** Diálogo listo para la moderadora si el veredicto falló: permite reintentar solo el veredicto. */
+  const [pendingMod, setPendingMod] = useState<ModerationMessages | null>(null)
   const [running, setRunning] = useState(false)
   const [phase, setPhase] = useState("")
 
@@ -226,6 +229,7 @@ export function DebateCard() {
     setModeradaEn(null)
     setError(null)
     setNotice("")
+    setPendingMod(null)
     setFilter("todos")
     setPos(0)
     setFollow(true)
@@ -235,10 +239,17 @@ export function DebateCard() {
     requestAnimationFrame(() => viewerRef.current?.focus())
 
     try {
-      // 1. Modo navegador: comprobar Ollama ANTES de gastar saldo en OpenAI y Mistral.
+      // 1. Modo navegador: se comprueba Ollama en el ordenador de quien abre la web. Si no lo tiene
+      //    (p. ej. un compañero sin Ollama), el debate se hace igual y solo falta el veredicto.
+      let ollamaIssue: OllamaBrowserError | null = null
       if (req.moderacion === "navegador") {
         setPhase(`Comprobando Ollama en ${BROWSER_OLLAMA_URL}`)
-        await checkOllamaFromBrowser(signal)
+        try {
+          await checkOllamaFromBrowser(signal)
+        } catch (err) {
+          if (!(err instanceof OllamaBrowserError)) throw err
+          ollamaIssue = err
+        }
       }
       setPhase("Preparando el debate")
 
@@ -287,24 +298,9 @@ export function DebateCard() {
       // 3. Modo navegador: el navegador envía el diálogo a su Ollama local, en streaming.
       //    Mientras tanto, los turnos ya recibidos se pueden recorrer.
       if (final.moderadora_pendiente) {
-        setTyping("deepseek")
-        let synthesis
-        for (let attempt = 1; ; attempt++) {
-          // El texto en bruto (JSON a medio escribir) no se muestra: solo el resultado final.
-          let text = ""
-          for await (const chunk of streamModeration(final.moderadora_pendiente.messages, signal)) {
-            text += chunk
-          }
-          try {
-            synthesis = parseSynthesis(text)
-            break
-          } catch (err) {
-            // JSON cortado o inválido: se reintenta una vez antes de mostrar el error.
-            if (attempt >= MODERATION_ATTEMPTS)
-              throw new OllamaBrowserError((err as Error).message, "respuesta_invalida")
-          }
-        }
-        setModeradora({ quien: "deepseek", modelo: BROWSER_OLLAMA_MODEL, ...synthesis })
+        setPendingMod(final.moderadora_pendiente.messages)
+        if (ollamaIssue) throw ollamaIssue
+        await moderateInBrowser(final.moderadora_pendiente.messages, signal)
       }
       setDoneFace(true)
     } catch (err) {
@@ -318,6 +314,53 @@ export function DebateCard() {
     } finally {
       // Apaga el bucle de animación: entre debates no debe consumir nada.
       typewriter.stop()
+      setRunning(false)
+      setTyping(null)
+      setPhase("")
+    }
+  }
+
+  /** La moderadora en el navegador: envía el diálogo al Ollama local y guarda el veredicto. */
+  async function moderateInBrowser(messages: ModerationMessages, signal: AbortSignal) {
+    setTyping("deepseek")
+    let synthesis
+    for (let attempt = 1; ; attempt++) {
+      // El texto en bruto (JSON a medio escribir) no se muestra: solo el resultado final.
+      let text = ""
+      for await (const chunk of streamModeration(messages, signal)) text += chunk
+      try {
+        synthesis = parseSynthesis(text)
+        break
+      } catch (err) {
+        // JSON cortado o inválido: se reintenta una vez antes de mostrar el error.
+        if (attempt >= MODERATION_ATTEMPTS) throw new OllamaBrowserError((err as Error).message, "respuesta_invalida")
+      }
+    }
+    setModeradora({ quien: "deepseek", modelo: BROWSER_OLLAMA_MODEL, ...synthesis })
+    setPendingMod(null)
+  }
+
+  /** Reintenta solo el veredicto, sin repetir el debate (y sin volver a gastar en OpenAI y Mistral). */
+  async function retryVerdict() {
+    const messages = pendingMod
+    if (!messages || running) return
+    abortRef.current?.abort()
+    const controller = new AbortController()
+    abortRef.current = controller
+    setRunning(true)
+    setError(null)
+    setNotice("")
+    try {
+      setPhase(`Comprobando Ollama en ${BROWSER_OLLAMA_URL}`)
+      await checkOllamaFromBrowser(controller.signal)
+      setPhase("")
+      await moderateInBrowser(messages, controller.signal)
+      setDoneFace(true)
+    } catch (err) {
+      if ((err as Error).name === "AbortError") setNotice("Veredicto detenido.")
+      else if (err instanceof OllamaBrowserError) setError({ error: err.message, fallo: "ollama", tipo: err.tipo })
+      else setError({ error: (err as Error).message })
+    } finally {
       setRunning(false)
       setTyping(null)
       setPhase("")
@@ -613,6 +656,12 @@ export function DebateCard() {
                 ⚠️ Ha fallado: {PART_LABEL[error.fallo ?? ""] ?? "servidor"}
                 {error.tipo && <span className="neu-turn"> · {error.tipo}</span>}
               </p>
+              {error.fallo === "ollama" && pendingMod && (
+                <p>
+                  El debate entre OpenAI y Mistral se ha completado y puedes recorrerlo arriba. Solo falta el
+                  veredicto: DeepSeek se ejecuta con Ollama en el ordenador de quien abre la web.
+                </p>
+              )}
               <p>{error.error}</p>
               {error.detalles && (
                 <ul className="neu-error-list">
@@ -621,10 +670,16 @@ export function DebateCard() {
                   ))}
                 </ul>
               )}
-              {asked && (
-                <button type="button" className="neu-button neu-retry" onClick={retry} disabled={running}>
-                  Reintentar
+              {error.fallo === "ollama" && pendingMod ? (
+                <button type="button" className="neu-button neu-retry" onClick={retryVerdict} disabled={running}>
+                  Reintentar solo el veredicto
                 </button>
+              ) : (
+                asked && (
+                  <button type="button" className="neu-button neu-retry" onClick={retry} disabled={running}>
+                    Reintentar
+                  </button>
+                )
               )}
             </div>
           )}

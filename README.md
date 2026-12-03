@@ -190,7 +190,7 @@ curl -i -X OPTIONS http://localhost:11434/api/chat \
   - Chrome y Edge pueden pedir permiso de "acceso a la red local" la primera vez.
   - Safari bloquea `http://localhost` desde una página `https`.
   - Brave lo bloquea con los escudos activados.
-- **Quién puede usarla.** Solo quien tenga Ollama abierto **en su propio ordenador**, con `deepseek-r1:8b` descargado y `OLLAMA_ORIGINS` configurado. Un visitante cualquiera verá el error "No se pudo conectar con Ollama…".
+- **Quién puede usarla.** Solo quien tenga Ollama abierto **en su propio ordenador**, con `deepseek-r1:8b` descargado y `OLLAMA_ORIGINS` configurado. Un visitante sin Ollama (por ejemplo, un compañero en su portátil) ve igualmente el debate completo entre OpenAI y Mistral. Solo falta el veredicto: aparece el aviso "No se pudo conectar con Ollama…" con el botón «Reintentar solo el veredicto», que no repite el debate ni vuelve a gastar en OpenAI y Mistral.
 - **Qué queda visible en el navegador.** Las intervenciones, el prompt de la moderadora, la URL y el modelo de Ollama (están en el bundle y en DevTools). Las API keys de OpenAI y Mistral **no** son visibles: solo se usan en el servidor.
 - **CORS y Ollama apagado dan el mismo error.** El navegador no deja distinguirlos, así que el mensaje dice qué revisar en cada caso.
 - **Alternativa si la app pública debe usar siempre tu Ollama.** Usa `moderacion: "servidor"` y expón Ollama con un túnel (ver abajo), o instálalo en un servidor propio (un VPS con GPU), protegido con autenticación (por ejemplo, Cloudflare Access o un proxy con token). Así cualquier visitante usa tu modelo, pero también consume tus recursos.
