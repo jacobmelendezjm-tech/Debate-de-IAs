@@ -578,14 +578,14 @@
 .fighter-power small { font-size: 0.62rem; letter-spacing: 0.15em; color: var(--ki); -webkit-text-stroke: 0.3px var(--ink); vertical-align: middle; }
 .fighter.on .fighter-power { text-shadow: 0 0 8px color-mix(in srgb, var(--ki) 60%, transparent); }
 
-/* Escenario en combate: fondo de líneas radiales que gira */
+/* Escenario en combate: fondo de líneas radiales */
 .neu-stage::before {
   content: ""; position: absolute; inset: -20px -10px; z-index: -1; border-radius: 30px; pointer-events: none; opacity: 0;
   background: repeating-conic-gradient(from 0deg at 50% 55%, transparent 0 5deg, rgba(232, 86, 28, 0.13) 5deg 7deg);
   transition: opacity 0.5s;
 }
-.neu-stage.fight::before { opacity: 1; animation: stage-spin 14s linear infinite; }
-@keyframes stage-spin { to { transform: rotate(360deg); } }
+/* Fijo (sin girar): solo aparece mientras hay combate. */
+.neu-stage.fight::before { opacity: 1; }
 .neu-stage { isolation: isolate; }
 .neu-stage.fight .neu-vs { animation: vs-pulse 0.9s ease-in-out infinite; }
 @keyframes vs-pulse { 50% { transform: translateX(-50%) rotate(-6deg) scale(1.15); } }
