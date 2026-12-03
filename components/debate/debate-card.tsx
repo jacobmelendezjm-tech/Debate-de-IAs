@@ -5,6 +5,8 @@ import type { BoopFaceAction } from "boopface"
 import { NeuSelect, type NeuOption } from "@/components/debate/neu-select"
 import { FighterCard } from "@/components/debate/fighter-card"
 import { KiClash } from "@/components/debate/ki-clash"
+import { ArenaBackground } from "@/components/debate/arena-background"
+import { PowerPillar } from "@/components/debate/power-pillars"
 import type { FaceGesture, FaceMood } from "@/components/debate/robot-face"
 import { useTypewriter } from "@/components/debate/use-typewriter"
 import {
@@ -436,6 +438,22 @@ export function DebateCard() {
 
   return (
     <main className="neu-page">
+      {/* ── Fuera de la tarjeta: fondo de energía y columnas de poder ── */}
+      <ArenaBackground
+        attacker={activeSpeaker}
+        live={fighting}
+        pulse={levelOf("openai") + levelOf("mistral") + levelOf("deepseek")}
+      />
+      {(["openai", "mistral"] as const).map((who) => (
+        <PowerPillar
+          key={who}
+          who={who}
+          name={DEBATERS[who].nombre}
+          power={powerOf(who)}
+          level={levelOf(who)}
+          active={activeSpeaker === who}
+        />
+      ))}
       <section className="neu-card" aria-labelledby="debate-title">
         <header className="poster-head">
           <div className="poster-meta">

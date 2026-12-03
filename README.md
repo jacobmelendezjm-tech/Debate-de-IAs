@@ -106,7 +106,14 @@ Los errores incluyen `turnos_completados` con lo que se generó antes del fallo.
   - **Combate en marcha:** líneas de velocidad detrás de quien ataca, rocas que flotan en el nivel máximo, fondo radial que gira y «VS» que late.
   - **Interacción:** las tarjetas se inclinan en 3D con el ratón y, al hacer clic en un luchador, carga ki y grita.
   - **Veredicto:** un sello «¡Veredicto!» cae sobre la síntesis.
-  - Con «reducir movimiento» activado, todo esto queda estático.
+- **Fuera de la tarjeta** ([`arena-background.tsx`](components/debate/arena-background.tsx), [`power-pillars.tsx`](components/debate/power-pillars.tsx)):
+  - **Fondo de la arena:** un `<canvas>` fijo detrás de la tarjeta, con brasas de ki que suben más rápido durante el combate y desde el lado y con el color de quien ataca.
+  - **Ratón:** el puntero deja una estela de chispas y, al hacer clic en el fondo, sale una onda de choque.
+  - **Al transformarse:** un destello de pantalla y una explosión de energía.
+  - **Halo lateral:** azul a la izquierda cuando ataca OpenAI, naranja a la derecha cuando ataca Mistral y dorado arriba con DeepSeek.
+  - **Columnas de poder:** a los lados, solo en pantallas de 1140 px o más. Se llenan con el poder de cada debatiente y vibran en su turno.
+  - El fondo se pausa con la pestaña oculta.
+- Con «reducir movimiento» activado, todo esto queda estático.
 - **Avatares con [BoopFace](https://boopface.com)** (`npm install boopface`, versión *lite*, en [`components/debate/robot-face.tsx`](components/debate/robot-face.tsx)). Cada participante tiene un robot: espera mientras piensa, «habla» mientras escribe, la moderadora sonríe al terminar y quien falla agacha la cabeza. Al elegir una personalidad, su robot hace un gesto propio (por ejemplo, la escéptica mira con recelo y la empática pone ojos de corazón).
 - **Diseño neumórfico (claro).** Superficies de tonos próximos al papel con sombras suaves. Las tres zonas se distinguen: la configuración lleva un borde de tinta, las intervenciones un borde naranja y una viñeta hundida, y el veredicto un marco de tinta con sombra dorada. El foco de teclado se ve en todos los controles, y los botones desactivados quedan planos, sin relieve. Se ha probado a 390 px de ancho y completando un debate solo con el teclado.
 
