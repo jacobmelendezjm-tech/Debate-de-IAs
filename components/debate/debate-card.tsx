@@ -548,7 +548,10 @@ export function DebateCard() {
         </form>
 
         {/* ── Avatares de los participantes ── */}
-        <div className={`neu-stage${fighting ? " fight" : ""}`} aria-label="Luchadores">
+        <div
+          className={`neu-stage${fighting ? " fight" : ""}${attacker ? ` attack-${attacker}` : ""}`}
+          aria-label="Luchadores"
+        >
           {(["openai", "deepseek", "mistral"] as Speaker[]).map((who) => (
             <FighterCard
               key={who}

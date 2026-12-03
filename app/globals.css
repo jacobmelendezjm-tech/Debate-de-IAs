@@ -578,14 +578,35 @@
 .fighter-power small { font-size: 0.62rem; letter-spacing: 0.15em; color: var(--ki); -webkit-text-stroke: 0.3px var(--ink); vertical-align: middle; }
 .fighter.on .fighter-power { text-shadow: 0 0 8px color-mix(in srgb, var(--ki) 60%, transparent); }
 
-/* Escenario en combate: fondo de líneas radiales */
+/* Escenario en combate: líneas horizontales de velocidad que corren de lado a lado.
+   Van en la dirección del ataque: hacia la derecha si ataca OpenAI y hacia la izquierda si ataca Mistral. */
 .neu-stage::before {
-  content: ""; position: absolute; inset: -20px -10px; z-index: -1; border-radius: 30px; pointer-events: none; opacity: 0;
-  background: repeating-conic-gradient(from 0deg at 50% 55%, transparent 0 5deg, rgba(232, 86, 28, 0.13) 5deg 7deg);
+  content: ""; position: absolute; inset: -34px -60px; z-index: -1; border-radius: 30px; pointer-events: none; opacity: 0;
+  background: var(--speed-lines);
+  mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
   transition: opacity 0.5s;
 }
-/* Fijo (sin girar): solo aparece mientras hay combate. */
-.neu-stage.fight::before { opacity: 1; }
+.neu-stage { --speed-lines: linear-gradient(90deg, transparent 0 0px, rgba(232, 86, 28, 0.59) 0px 140px, transparent 140px) 0 14% / 320px 2px repeat-x,
+    linear-gradient(90deg, transparent 0 37px, rgba(23, 23, 28, 0.31) 37px 107px, transparent 107px) 0 24% / 320px 3px repeat-x,
+    linear-gradient(90deg, transparent 0 74px, rgba(47, 139, 255, 0.51) 74px 254px, transparent 254px) 0 33% / 320px 2px repeat-x,
+    linear-gradient(90deg, transparent 0 111px, rgba(232, 86, 28, 0.48) 111px 221px, transparent 221px) 0 45% / 320px 4px repeat-x,
+    linear-gradient(90deg, transparent 0 28px, rgba(23, 23, 28, 0.27) 28px 228px, transparent 228px) 0 56% / 320px 2px repeat-x,
+    linear-gradient(90deg, transparent 0 65px, rgba(47, 139, 255, 0.44) 65px 155px, transparent 155px) 0 64% / 320px 3px repeat-x,
+    linear-gradient(90deg, transparent 0 102px, rgba(232, 86, 28, 0.54) 102px 262px, transparent 262px) 0 75% / 320px 2px repeat-x,
+    linear-gradient(90deg, transparent 0 19px, rgba(23, 23, 28, 0.26) 19px 79px, transparent 79px) 0 86% / 320px 3px repeat-x; }
+/* También dentro de cada tarjeta, detrás del personaje (si no, solo se verían en los huecos). */
+.fighter::before {
+  content: ""; position: absolute; inset: 0 0 42% 0; z-index: 0; pointer-events: none; opacity: 0; transition: opacity 0.5s;
+  background: var(--speed-lines);
+  mask-image: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent);
+}
+.fighter > figcaption { position: relative; z-index: 1; }
+.neu-stage.fight::before, .neu-stage.fight .fighter::before { opacity: 1; animation: speed-left 0.7s linear infinite; }
+.neu-stage.fight .fighter::before { opacity: 0.75; }
+.neu-stage.fight.attack-openai::before, .neu-stage.fight.attack-openai .fighter::before { animation-name: speed-right; animation-duration: 0.45s; }
+.neu-stage.fight.attack-mistral::before, .neu-stage.fight.attack-mistral .fighter::before { animation-duration: 0.45s; }
+@keyframes speed-left { from { background-position: 0 14%, 0 24%, 0 33%, 0 45%, 0 56%, 0 64%, 0 75%, 0 86%; } to { background-position: -320px 14%, -320px 24%, -320px 33%, -320px 45%, -320px 56%, -320px 64%, -320px 75%, -320px 86%; } }
+@keyframes speed-right { from { background-position: -320px 14%, -320px 24%, -320px 33%, -320px 45%, -320px 56%, -320px 64%, -320px 75%, -320px 86%; } to { background-position: 0 14%, 0 24%, 0 33%, 0 45%, 0 56%, 0 64%, 0 75%, 0 86%; } }
 .neu-stage { isolation: isolate; }
 .neu-stage.fight .neu-vs { animation: vs-pulse 0.9s ease-in-out infinite; }
 @keyframes vs-pulse { 50% { transform: translateX(-50%) rotate(-6deg) scale(1.15); } }
@@ -679,7 +700,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .fighter { transform: none !important; }
-  .fighter-rocks, .neu-stage::before { display: none; }
+  .fighter-rocks, .neu-stage::before, .fighter::before { display: none; }
   .fighter-ki-fire i { animation: none; }
   .neu-stage.fight .neu-vs, .ki-clash.live .ki-beam, .ki-clash.live .ki-core, .ki-clash.live .ki-core i, .verdict-stamp { animation: none; }
   .round-banner { animation: banner-still 1.4s forwards; }
