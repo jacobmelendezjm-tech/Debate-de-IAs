@@ -64,18 +64,21 @@ export function ArenaBackground({ attacker, live, pulse }: Props) {
     const dpr = Math.min(window.devicePixelRatio || 1, 2)
     let w = 0
     let h = 0
+    // Móviles y tabletas: menos partículas y sin desenfoque, para no gastar batería ni ir a saltos.
+    let MAX = 260
+    const small = () => w < 768
     const resize = () => {
       w = window.innerWidth
       h = window.innerHeight
       canvas.width = w * dpr
       canvas.height = h * dpr
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      MAX = w < 768 ? 110 : 260
     }
     resize()
 
     const particles: Particle[] = []
     const rings: Ring[] = []
-    const MAX = 260
 
     const colorNow = () => {
       const a = state.current.attacker
@@ -144,7 +147,7 @@ export function ArenaBackground({ attacker, live, pulse }: Props) {
     // Clic fuera de la tarjeta: onda de choque.
     const onDown = (e: PointerEvent) => {
       if ((e.target as Element | null)?.closest?.(".neu-card, .power-pillar")) return
-      burst(e.clientX, e.clientY, colorNow(), 28)
+      burst(e.clientX, e.clientY, colorNow(), small() ? 18 : 28)
     }
 
     let raf = 0
@@ -155,7 +158,7 @@ export function ArenaBackground({ attacker, live, pulse }: Props) {
       ctx.clearRect(0, 0, w, h)
 
       // Nuevas brasas según la intensidad del combate.
-      acc += state.current.live ? 1.4 : 0.35
+      acc += (state.current.live ? 1.4 : 0.35) * (small() ? 0.5 : 1)
       while (acc >= 1) {
         acc -= 1
         if (particles.length < MAX) ember()
@@ -180,7 +183,7 @@ export function ArenaBackground({ attacker, live, pulse }: Props) {
         ctx.globalAlpha = alpha
         ctx.fillStyle = p.color
         ctx.shadowColor = p.color
-        ctx.shadowBlur = 8
+        ctx.shadowBlur = small() ? 0 : 8
         ctx.beginPath()
         if (p.spark) {
           // Chispa alargada en la dirección del movimiento.

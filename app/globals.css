@@ -586,14 +586,19 @@
   mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
   transition: opacity 0.5s;
 }
-.neu-stage { --speed-lines: linear-gradient(90deg, transparent 0 0px, rgba(232, 86, 28, 0.59) 0px 140px, transparent 140px) 0 14% / 320px 2px repeat-x,
-    linear-gradient(90deg, transparent 0 37px, rgba(23, 23, 28, 0.31) 37px 107px, transparent 107px) 0 24% / 320px 3px repeat-x,
-    linear-gradient(90deg, transparent 0 74px, rgba(47, 139, 255, 0.51) 74px 254px, transparent 254px) 0 33% / 320px 2px repeat-x,
-    linear-gradient(90deg, transparent 0 111px, rgba(232, 86, 28, 0.48) 111px 221px, transparent 221px) 0 45% / 320px 4px repeat-x,
-    linear-gradient(90deg, transparent 0 28px, rgba(23, 23, 28, 0.27) 28px 228px, transparent 228px) 0 56% / 320px 2px repeat-x,
-    linear-gradient(90deg, transparent 0 65px, rgba(47, 139, 255, 0.44) 65px 155px, transparent 155px) 0 64% / 320px 3px repeat-x,
-    linear-gradient(90deg, transparent 0 102px, rgba(232, 86, 28, 0.54) 102px 262px, transparent 262px) 0 75% / 320px 2px repeat-x,
-    linear-gradient(90deg, transparent 0 19px, rgba(23, 23, 28, 0.26) 19px 79px, transparent 79px) 0 86% / 320px 3px repeat-x; }
+.neu-stage {
+  /* Ancho del patrón: se adapta a la pantalla para que en móvil también se vean varias líneas. */
+  --speed-tile: clamp(140px, 30vw, 320px);
+  --speed-lines:
+    linear-gradient(90deg, transparent 0%, rgba(232, 86, 28, 0.6) 0% 44%, transparent 44%) 0 14% / var(--speed-tile) 2px repeat-x,
+    linear-gradient(90deg, transparent 37%, rgba(23, 23, 28, 0.3) 37% 59%, transparent 59%) 0 24% / var(--speed-tile) 3px repeat-x,
+    linear-gradient(90deg, transparent 14%, rgba(47, 139, 255, 0.5) 14% 70%, transparent 70%) 0 33% / var(--speed-tile) 2px repeat-x,
+    linear-gradient(90deg, transparent 51%, rgba(232, 86, 28, 0.48) 51% 85%, transparent 85%) 0 45% / var(--speed-tile) 4px repeat-x,
+    linear-gradient(90deg, transparent 28%, rgba(23, 23, 28, 0.27) 28% 90%, transparent 90%) 0 56% / var(--speed-tile) 2px repeat-x,
+    linear-gradient(90deg, transparent 5%, rgba(47, 139, 255, 0.44) 5% 33%, transparent 33%) 0 64% / var(--speed-tile) 3px repeat-x,
+    linear-gradient(90deg, transparent 42%, rgba(232, 86, 28, 0.54) 42% 92%, transparent 92%) 0 75% / var(--speed-tile) 2px repeat-x,
+    linear-gradient(90deg, transparent 19%, rgba(23, 23, 28, 0.26) 19% 38%, transparent 38%) 0 86% / var(--speed-tile) 3px repeat-x;
+}
 /* También dentro de cada tarjeta, detrás del personaje (si no, solo se verían en los huecos). */
 .fighter::before {
   content: ""; position: absolute; inset: 0 0 42% 0; z-index: 0; pointer-events: none; opacity: 0; transition: opacity 0.5s;
@@ -605,8 +610,8 @@
 .neu-stage.fight .fighter::before { opacity: 0.75; }
 .neu-stage.fight.attack-openai::before, .neu-stage.fight.attack-openai .fighter::before { animation-name: speed-right; animation-duration: 0.45s; }
 .neu-stage.fight.attack-mistral::before, .neu-stage.fight.attack-mistral .fighter::before { animation-duration: 0.45s; }
-@keyframes speed-left { from { background-position: 0 14%, 0 24%, 0 33%, 0 45%, 0 56%, 0 64%, 0 75%, 0 86%; } to { background-position: -320px 14%, -320px 24%, -320px 33%, -320px 45%, -320px 56%, -320px 64%, -320px 75%, -320px 86%; } }
-@keyframes speed-right { from { background-position: -320px 14%, -320px 24%, -320px 33%, -320px 45%, -320px 56%, -320px 64%, -320px 75%, -320px 86%; } to { background-position: 0 14%, 0 24%, 0 33%, 0 45%, 0 56%, 0 64%, 0 75%, 0 86%; } }
+@keyframes speed-left { from { background-position: 0 14%, 0 24%, 0 33%, 0 45%, 0 56%, 0 64%, 0 75%, 0 86%; } to { background-position: calc(-1 * var(--speed-tile)) 14%, calc(-1 * var(--speed-tile)) 24%, calc(-1 * var(--speed-tile)) 33%, calc(-1 * var(--speed-tile)) 45%, calc(-1 * var(--speed-tile)) 56%, calc(-1 * var(--speed-tile)) 64%, calc(-1 * var(--speed-tile)) 75%, calc(-1 * var(--speed-tile)) 86%; } }
+@keyframes speed-right { from { background-position: calc(-1 * var(--speed-tile)) 14%, calc(-1 * var(--speed-tile)) 24%, calc(-1 * var(--speed-tile)) 33%, calc(-1 * var(--speed-tile)) 45%, calc(-1 * var(--speed-tile)) 56%, calc(-1 * var(--speed-tile)) 64%, calc(-1 * var(--speed-tile)) 75%, calc(-1 * var(--speed-tile)) 86%; } to { background-position: 0 14%, 0 24%, 0 33%, 0 45%, 0 56%, 0 64%, 0 75%, 0 86%; } }
 .neu-stage { isolation: isolate; }
 .neu-stage.fight .neu-vs { animation: vs-pulse 0.9s ease-in-out infinite; }
 @keyframes vs-pulse { 50% { transform: translateX(-50%) rotate(-6deg) scale(1.15); } }
@@ -693,6 +698,7 @@
 .poster-head:hover .poster-stamp { transform: rotate(352deg) scale(1.12); }
 
 @media (max-width: 640px) {
+  .neu-stage.fight .fighter::before { opacity: 1; }
   .fighter-power { font-size: 0.9rem; }
   .fighter-shout { font-size: 1.1rem; right: -4px; }
   .verdict-stamp { font-size: 1.2rem; right: 10px; }
@@ -761,4 +767,28 @@
 @media (prefers-reduced-motion: reduce) {
   .arena-glow.live, .power-pillar-fill i, .power-pillar.on .power-pillar-tube, .power-pillar.max .power-pillar-name { animation: none; }
   .arena-flash { display: none; }
+}
+
+/* Pantallas muy estrechas (≤380 px, p. ej. móviles pequeños de 320–360 px) */
+@media (max-width: 380px) {
+  .neu-card { padding: 14px; gap: 16px; }
+  .neu-panel { padding: 12px; }
+  .neu-filter { gap: 2px; padding: 4px; box-sizing: border-box; }
+  .neu-pill { padding: 6px 6px; font-size: 0.78rem; min-width: 0; }
+  .neu-stage { gap: 5px; }
+  .fighter { padding: 10px 2px 8px; border-radius: 16px; }
+  .fighter-name { font-size: 0.95rem; }
+  .fighter-role { font-size: 0.7rem; }
+  .fighter-power { font-size: 0.8rem; }
+  .fighter-power small { display: none; }
+  .fighter-burst { font-size: 0.75rem; padding: 1px 6px; }
+  .ki-clash-title { font-size: 0.9rem; }
+  .ki-clash-side { font-size: 1rem; }
+  .round-banner { font-size: 1.15rem; }
+  .neu-title { font-size: 2rem; }
+}
+/* Móvil en horizontal: pantalla baja, se compactan los luchadores */
+@media (max-height: 480px) and (orientation: landscape) {
+  .fighter-stage { height: 120px; }
+  .neu-page { padding: 12px; }
 }

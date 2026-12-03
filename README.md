@@ -113,6 +113,10 @@ Los errores incluyen `turnos_completados` con lo que se generó antes del fallo.
   - **Halo lateral:** azul a la izquierda cuando ataca OpenAI, naranja a la derecha cuando ataca Mistral y dorado arriba con DeepSeek.
   - **Columnas de poder:** a los lados, solo en pantallas de 1140 px o más. Se llenan con el poder de cada debatiente y vibran en su turno.
   - El fondo se pausa con la pestaña oculta.
+- **Adaptado a cualquier pantalla.** Probado a 320, 390, 768, 844 (móvil en horizontal) y 1024 px, sin desplazamiento horizontal.
+  - Las líneas de velocidad ajustan su patrón al ancho de la pantalla para verse también en móvil.
+  - Por debajo de 380 px se compactan los luchadores y los filtros.
+  - Por debajo de 768 px, el fondo animado usa menos partículas y sin desenfoque, para no gastar batería.
 - Con «reducir movimiento» activado, todo esto queda estático.
 - **Avatares con [BoopFace](https://boopface.com)** (`npm install boopface`, versión *lite*, en [`components/debate/robot-face.tsx`](components/debate/robot-face.tsx)). Cada participante tiene un robot: espera mientras piensa, «habla» mientras escribe, la moderadora sonríe al terminar y quien falla agacha la cabeza. Al elegir una personalidad, su robot hace un gesto propio (por ejemplo, la escéptica mira con recelo y la empática pone ojos de corazón).
 - **Diseño neumórfico (claro).** Superficies de tonos próximos al papel con sombras suaves. Las tres zonas se distinguen: la configuración lleva un borde de tinta, las intervenciones un borde naranja y una viñeta hundida, y el veredicto un marco de tinta con sombra dorada. El foco de teclado se ve en todos los controles, y los botones desactivados quedan planos, sin relieve. Se ha probado a 390 px de ancho y completando un debate solo con el teclado.
