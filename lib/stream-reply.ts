@@ -23,8 +23,11 @@ export const BROWSER_OLLAMA_MODEL = process.env.NEXT_PUBLIC_OLLAMA_MODEL || "dee
 
 export type Provider = "ollama" | "openai" | "mistral"
 
-/** Tiempo máximo del veredicto de la moderadora en el navegador. */
-export const BROWSER_OLLAMA_TIMEOUT_MS = 120_000
+/**
+ * Tiempo máximo del veredicto en el navegador. Es amplio a propósito: en un portátil sin tarjeta
+ * gráfica, deepseek-r1:8b puede tardar varios minutos en cargar y escribir el veredicto.
+ */
+export const BROWSER_OLLAMA_TIMEOUT_MS = 10 * 60_000
 
 type ErrorTipo = "no_disponible" | "configuracion" | "error_proveedor" | "respuesta_invalida" | "timeout"
 
@@ -271,7 +274,7 @@ async function* streamOllama(messages: ChatMessage[], signal?: AbortSignal): Asy
     }
   } catch (err) {
     if (timeout.aborted && !signal?.aborted)
-      throw new OllamaBrowserError(`Ollama no terminó el veredicto en ${BROWSER_OLLAMA_TIMEOUT_MS / 1000} s`, "timeout")
+      throw new OllamaBrowserError(`Ollama no terminó el veredicto en ${BROWSER_OLLAMA_TIMEOUT_MS / 60_000} minutos`, "timeout")
     throw err
   }
 }

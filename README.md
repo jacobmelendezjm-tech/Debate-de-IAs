@@ -109,7 +109,7 @@ Los errores incluyen `turnos_completados` con lo que se generó antes del fallo.
 
    OpenAI responde con *structured outputs* (un esquema estricto que limita `expresion` al catálogo); Mistral, con el modo JSON. En streaming, el servidor reenvía al navegador solo el valor de `texto` ([`lib/turn-reply.ts`](lib/turn-reply.ts)), así que en pantalla nunca aparece el JSON.
 4. **Moderación.** El diálogo se envía a DeepSeek por Ollama con `format`, un esquema JSON con límites (`maxItems: 3` y `maxLength`). Ollama convierte ese esquema en gramática, así que la moderadora tiene que devolver `acuerdos`, `desacuerdos`, `cuestion_abierta`, `expresion`, `ganador` y `motivo_ganador`, y no puede entrar en bucle. Si aun así el JSON llega cortado, se reintenta una vez (`lib/moderation.ts`).
-5. **Tiempo de espera.** Cada llamada usa `AbortSignal.timeout`: 30 s para OpenAI y Mistral, 120 s para Ollama. Se puede cambiar en el entorno.
+5. **Tiempo de espera.** Cada llamada usa `AbortSignal.timeout`: 30 s para OpenAI y Mistral, 120 s para Ollama desde el servidor (se puede cambiar en el entorno). El veredicto desde el navegador espera hasta 10 minutos: en un portátil sin tarjeta gráfica, DeepSeek puede tardar varios minutos.
 6. **Registro.** Cada llamada deja una línea en la consola del servidor con la parte, el modelo, el turno, el estado HTTP y la duración. Nunca se registran cabeceras ni claves.
 
 ## Avatares y expresiones (0615)
