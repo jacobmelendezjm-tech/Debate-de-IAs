@@ -1,16 +1,21 @@
 # Mesa de debate IA
 
-Escribes una pregunta y eliges una personalidad para cada participante. **OpenAI** y **Mistral** debaten mediante sus APIs reales. Al terminar, **DeepSeek**, que corre en local con **Ollama**, modera el debate y devuelve los acuerdos, los desacuerdos y una cuestión abierta.
+Escribes una pregunta y eliges una personalidad para cada participante. **OpenAI** y **Mistral** debaten mediante sus APIs reales. Al terminar, **DeepSeek**, que corre en local con **Ollama**, modera el debate: devuelve los acuerdos, los desacuerdos, una cuestión abierta y quién ha ganado.
+
+Cada participante tiene un avatar animado con [BoopFace](https://boopface.com). En cada turno, el modelo elige con qué expresión responde (una de las 28 del catálogo) y su avatar la reproduce.
 
 Todo el debate lo coordina el servidor desde un único endpoint: `POST /api/debate`.
 
-**Producción:** https://debate-ia-pi.vercel.app. Desde la web, la moderadora corre en **tu navegador**, que llama a tu Ollama local. Para que funcione, configura `OLLAMA_ORIGINS` (ver [Ollama con la app de Vercel](#ollama-con-la-app-de-vercel)).
+**Producción:** https://debate-ia-pi.vercel.app
+
+- **Modo de prueba de las 28 expresiones:** https://debate-ia-pi.vercel.app/?prueba=1
+- **Veredicto de DeepSeek desde la web:** la moderadora corre en **tu navegador**, que llama a tu Ollama local. Para que funcione, configura `OLLAMA_ORIGINS` (ver [Ollama con la app de Vercel](#ollama-con-la-app-de-vercel)).
 
 | Participante | Modelo | Rol |
 | --- | --- | --- |
-| 💼 OpenAI | `gpt-4o-mini` (API de OpenAI) | Debatiente, con el perfil que elijas |
-| 🔥 Mistral | `mistral-small-latest` (API de Mistral) | Debatiente, con el perfil que elijas |
-| 🕊️ DeepSeek | `deepseek-r1:8b` (Ollama, en local) | Moderadora: hace la síntesis final |
+| 💼 OpenAI | `gpt-4o-mini` (API de OpenAI) | Debatiente, con el perfil que elijas. Avatar azul. |
+| 🔥 Mistral | `mistral-small-latest` (API de Mistral) | Debatiente, con el perfil que elijas. Avatar naranja. |
+| 🕊️ DeepSeek | `deepseek-r1:8b` (Ollama, en local) | Moderadora: hace la síntesis final y decide el ganador. Avatar dorado. |
 
 ## Requisitos
 
@@ -32,7 +37,11 @@ npm run dev                  # http://localhost:3000
 
 ### `GET /api/debate`
 
-Devuelve el catálogo de perfiles válidos.
+Devuelve:
+
+- `perfiles`: el catálogo de personalidades válidas.
+- `expresiones`: las 28 expresiones válidas.
+- `moderacion_por_defecto`: `"servidor"` si `OLLAMA_URL` apunta a un Ollama accesible desde internet (por ejemplo, un túnel); si no, `"navegador"`.
 
 ### `POST /api/debate`
 
@@ -54,16 +63,26 @@ Devuelve el catálogo de perfiles válidos.
   "pregunta": "...",
   "perfiles": { "openai": { "id": "analitica", "nombre": "Analítica" }, "mistral": { "...": "..." } },
   "turnos": [
-    { "numero": 1, "quien": "openai",  "modelo": "gpt-4o-mini",          "perfil": "analitica", "texto": "..." },
-    { "numero": 2, "quien": "mistral", "modelo": "mistral-small-latest", "perfil": "esceptica", "texto": "..." }
+    { "numero": 1, "quien": "openai",  "modelo": "gpt-4o-mini",          "perfil": "analitica",
+      "personalidad": "analitica", "texto": "...", "expresion": "inspect" },
+    { "numero": 2, "quien": "mistral", "modelo": "mistral-small-latest", "perfil": "esceptica",
+      "personalidad": "esceptica", "texto": "...", "expresion": "wary" }
   ],
   "moderadora": {
     "quien": "deepseek", "modelo": "deepseek-r1:8b",
-    "acuerdos": ["..."], "desacuerdos": ["..."], "cuestion_abierta": "..."
+    "acuerdos": ["..."], "desacuerdos": ["..."], "cuestion_abierta": "...",
+    "expresion": "ponder", "ganador": "mistral", "motivo_ganador": "..."
   },
   "duracion_ms": 35000
 }
 ```
+
+- **Qué genera cada modelo y qué añade el servidor:**
+  - Cada debatiente genera `texto` y `expresion`; el servidor añade `numero`, `quien`, `modelo` y `personalidad` (`perfil` es el mismo valor, por compatibilidad con 0613).
+  - La moderadora genera la síntesis, `expresion`, `ganador` y `motivo_ganador`.
+- **Validación:**
+  - Una `expresion` que falta o no está en el catálogo pasa a ser `idle`, conservando el texto.
+  - Un `ganador` que no es válido pasa a ser `empate`.
 
 **Errores:** siempre son JSON e indican qué parte ha fallado.
 
@@ -82,9 +101,14 @@ Los errores incluyen `turnos_completados` con lo que se generó antes del fallo.
 1. **Validación** (`lib/debate.ts` → `validateConfig`). Se comprueban la pregunta y los dos perfiles. Si algo falla, se responde 400 antes de llamar a los modelos.
 2. **Comprobación previa de Ollama** (`GET /api/tags`). Si la moderadora no está disponible, el servidor falla al instante y no gasta saldo en OpenAI ni en Mistral.
 3. **Debate.** Hay 3 rondas y en cada una habla primero OpenAI y después Mistral (6 turnos). Cada llamada lleva:
-   - un mensaje `system` con las reglas comunes y **las instrucciones del perfil elegido**;
+   - un mensaje `system` con:
+     - las reglas comunes;
+     - **las instrucciones del perfil elegido** y sus expresiones habituales;
+     - el formato de salida: un JSON `{ "texto", "expresion" }`, con el catálogo de las 28 expresiones y cuándo usar cada una;
    - un mensaje `user` con la pregunta, **todas las intervenciones anteriores** y la instrucción del turno ("responde a la última intervención de…").
-4. **Moderación.** El diálogo se envía a DeepSeek por Ollama con `format`, un esquema JSON con límites (`maxItems: 3` y `maxLength`). Ollama convierte ese esquema en gramática, así que la moderadora tiene que devolver `acuerdos`, `desacuerdos` y `cuestion_abierta` y no puede entrar en bucle. Si aun así el JSON llega cortado, se reintenta una vez (`lib/moderation.ts`).
+
+   OpenAI responde con *structured outputs* (un esquema estricto que limita `expresion` al catálogo); Mistral, con el modo JSON. En streaming, el servidor reenvía al navegador solo el valor de `texto` ([`lib/turn-reply.ts`](lib/turn-reply.ts)), así que en pantalla nunca aparece el JSON.
+4. **Moderación.** El diálogo se envía a DeepSeek por Ollama con `format`, un esquema JSON con límites (`maxItems: 3` y `maxLength`). Ollama convierte ese esquema en gramática, así que la moderadora tiene que devolver `acuerdos`, `desacuerdos`, `cuestion_abierta`, `expresion`, `ganador` y `motivo_ganador`, y no puede entrar en bucle. Si aun así el JSON llega cortado, se reintenta una vez (`lib/moderation.ts`).
 5. **Tiempo de espera.** Cada llamada usa `AbortSignal.timeout`: 30 s para OpenAI y Mistral, 120 s para Ollama. Se puede cambiar en el entorno.
 6. **Registro.** Cada llamada deja una línea en la consola del servidor con la parte, el modelo, el turno, el estado HTTP y la duración. Nunca se registran cabeceras ni claves.
 
@@ -111,7 +135,10 @@ Los errores incluyen `turnos_completados` con lo que se generó antes del fallo.
   - En el veredicto se lee «🏆 Gana …» con el motivo.
 - **Modo de prueba de las 28 expresiones:** el botón «🎭 Probar las 28 expresiones» o el enlace [`/?prueba=1`](https://debate-ia-pi.vercel.app/?prueba=1) cargan un debate de ejemplo ([`lib/expression-demo.ts`](lib/expression-demo.ts)) con un turno por expresión, repartidos entre los tres avatares. Se reproduce con la misma lógica que un debate real y no llama a ningún modelo.
 - **Turno activo sin animaciones:** el avatar de quien habla muestra una etiqueta de texto («Turno activo», «Escribiendo…», «Modera ahora»). Así, con movimiento reducido, sigue quedando claro quién habla.
-- **DeepSeek desde cualquier ordenador:** si `OLLAMA_URL` apunta a un Ollama accesible desde Vercel (Ollama Cloud, `https://ollama.com`, con `OLLAMA_API_KEY`, o un túnel protegido con token), `GET /api/debate` devuelve `moderacion_por_defecto: "servidor"`. En ese caso la web modera en el servidor y cualquier visitante puede hacer un debate real sin tener Ollama.
+- **DeepSeek desde cualquier ordenador (preparado, sin activar):** si `OLLAMA_URL` apunta a un Ollama accesible desde Vercel, `GET /api/debate` devuelve `moderacion_por_defecto: "servidor"`. En ese caso la web modera en el servidor y cualquier visitante puede hacer un debate real sin tener Ollama.
+  - Sirve Ollama Cloud (`https://ollama.com` con `OLLAMA_API_KEY`), que es de pago para DeepSeek.
+  - También sirve un túnel protegido con token.
+  - Hoy no está activado, así que la web usa el modo navegador (ver [Limitaciones](#limitaciones)).
 
 ## La tarjeta (0614): personalidades, navegación y diseño
 
@@ -128,9 +155,10 @@ Los errores incluyen `turnos_completados` con lo que se generó antes del fallo.
   - **Choque de ki:** una barra con dos rayos de energía cuyo punto de choque se desplaza hacia el que tiene menos poder.
   - **Al transformarse:** la tarjeta se sacude y lanza un destello.
   - **Ronda a ronda:** un cartel «Ronda N · ¡Ataca …!» cruza el visor en cada turno.
-  - **Combate en marcha:** líneas de velocidad detrás de quien ataca, rocas que flotan en el nivel máximo, fondo radial que gira y «VS» que late.
+  - **Aura de ki en llamas:** lenguas de energía del color de cada luchador. Es tenue al transformarse, arde a tope en su turno y va más rápida en el nivel máximo.
+  - **Combate en marcha:** líneas horizontales de velocidad que corren en la dirección del ataque (hacia la derecha con OpenAI y hacia la izquierda con Mistral), rocas que flotan en el nivel máximo y «VS» que late.
   - **Interacción:** las tarjetas se inclinan en 3D con el ratón y, al hacer clic en un luchador, carga ki y grita.
-  - **Veredicto:** un sello «¡Veredicto!» cae sobre la síntesis.
+  - **Veredicto:** un sello «¡Veredicto!» cae sobre la síntesis y un cartel «VICTORY» sobre el ganador.
 - **Fuera de la tarjeta** ([`arena-background.tsx`](components/debate/arena-background.tsx), [`power-pillars.tsx`](components/debate/power-pillars.tsx)):
   - **Fondo de la arena:** un `<canvas>` fijo detrás de la tarjeta, con brasas de ki que suben más rápido durante el combate y desde el lado y con el color de quien ataca.
   - **Ratón:** el puntero deja una estela de chispas y, al hacer clic en el fondo, sale una onda de choque.
@@ -143,7 +171,9 @@ Los errores incluyen `turnos_completados` con lo que se generó antes del fallo.
   - Por debajo de 380 px se compactan los luchadores y los filtros.
   - Por debajo de 768 px, el fondo animado usa menos partículas y sin desenfoque, para no gastar batería.
 - Con «reducir movimiento» activado, todo esto queda estático.
-- **Avatares con [BoopFace](https://boopface.com)** (`npm install boopface`, versión *lite*, en [`components/debate/robot-face.tsx`](components/debate/robot-face.tsx)). Cada participante tiene un robot: espera mientras piensa, «habla» mientras escribe, la moderadora sonríe al terminar y quien falla agacha la cabeza. Al elegir una personalidad, su robot hace un gesto propio (por ejemplo, la escéptica mira con recelo y la empática pone ojos de corazón).
+- **Avatares con [BoopFace](https://boopface.com)** (`npm install boopface`, versión *lite*, en [`components/debate/robot-face.tsx`](components/debate/robot-face.tsx)).
+  - **Durante el debate:** cada robot espera mientras su modelo piensa y «habla» mientras escribe. Al terminar cada turno reproduce la expresión que eligió su modelo (ver [Avatares y expresiones](#avatares-y-expresiones-0615)). Si un proveedor falla, su robot agacha la cabeza.
+  - **Al elegir una personalidad:** su robot hace un gesto de presentación; por ejemplo, la escéptica mira con recelo y la empática pone ojos de corazón.
 - **Diseño neumórfico (claro).** Superficies de tonos próximos al papel con sombras suaves. Las tres zonas se distinguen: la configuración lleva un borde de tinta, las intervenciones un borde naranja y una viñeta hundida, y el veredicto un marco de tinta con sombra dorada. El foco de teclado se ve en todos los controles, y los botones desactivados quedan planos, sin relieve. Se ha probado a 390 px de ancho y completando un debate solo con el teclado.
 
 ## Pruebas que se piden
@@ -173,8 +203,10 @@ Ejemplo de registro de un debate completo:
 [debate] ← ollama  HTTP 200 en 35 ms
 [debate] → openai  gpt-4o-mini · turno 1 (perfil: analitica)
 [debate] ← openai  HTTP 200 en 2632 ms
+[debate] · openai  expresion=input
 [debate] → mistral mistral-small-latest · turno 2 (perfil: empatica)
 [debate] ← mistral HTTP 200 en 2393 ms
+[debate] · mistral expresion=love
 ...
 [debate] → ollama  deepseek-r1:8b · síntesis de la moderadora
 [debate] ← ollama  HTTP 200 en 20254 ms
@@ -191,7 +223,7 @@ En Vercel, `/api/debate` se ejecuta en los servidores de Vercel. Para ese códig
 
 La web usa `moderacion: "navegador"` ([`lib/stream-reply.ts`](lib/stream-reply.ts)):
 
-1. El navegador comprueba `GET /api/tags` en tu Ollama. Si no responde, se detiene y **no gasta saldo** en OpenAI ni en Mistral.
+1. El navegador comprueba `GET /api/tags` en tu Ollama. Si no responde, el debate entre OpenAI y Mistral se hace igualmente y solo queda pendiente el veredicto. El aviso explica qué revisar, y «Reintentar solo el veredicto» vuelve a pedir la conclusión sin repetir el debate.
 2. `POST /api/debate`: el servidor valida la petición y hace el debate entre OpenAI y Mistral. Las API keys siguen solo en el servidor.
 3. El navegador llama a `streamReply("ollama", messages, signal)`, que hace `POST /api/chat` a tu Ollama con `stream: true` y lee la respuesta NDJSON (un JSON por línea). La síntesis aparece en streaming y al final se valida.
 
@@ -238,6 +270,7 @@ curl -i -X OPTIONS http://localhost:11434/api/chat \
 - **Quién puede usarla.** Solo quien tenga Ollama abierto **en su propio ordenador**, con `deepseek-r1:8b` descargado y `OLLAMA_ORIGINS` configurado. Un visitante sin Ollama (por ejemplo, un compañero en su portátil) ve igualmente el debate completo entre OpenAI y Mistral. Solo falta el veredicto: aparece el aviso "No se pudo conectar con Ollama…" con el botón «Reintentar solo el veredicto», que no repite el debate ni vuelve a gastar en OpenAI y Mistral.
 - **Qué queda visible en el navegador.** Las intervenciones, el prompt de la moderadora, la URL y el modelo de Ollama (están en el bundle y en DevTools). Las API keys de OpenAI y Mistral **no** son visibles: solo se usan en el servidor.
 - **CORS y Ollama apagado dan el mismo error.** El navegador no deja distinguirlos, así que el mensaje dice qué revisar en cada caso.
+- **Ollama Cloud no sirve gratis.** Lo comprobamos el 2026-12-03: los modelos de DeepSeek en la nube (`deepseek-v4.1-flash:cloud` y `deepseek-v4-pro:cloud`) piden créditos de pago con el plan gratuito, y los anteriores (`deepseek-v3.1`, `deepseek-v3.2`, `deepseek-v4-flash`) están retirados. El servidor ya admite `OLLAMA_API_KEY`: con una cuenta de pago bastaría con configurar `OLLAMA_URL=https://ollama.com`, `OLLAMA_API_KEY` y `OLLAMA_MODEL`.
 - **Alternativa si la app pública debe usar siempre tu Ollama.** Usa `moderacion: "servidor"` y expón Ollama con un túnel (ver abajo), o instálalo en un servidor propio (un VPS con GPU), protegido con autenticación (por ejemplo, Cloudflare Access o un proxy con token). Así cualquier visitante usa tu modelo, pero también consume tus recursos.
 
 ## Despliegue en Vercel
@@ -245,6 +278,8 @@ curl -i -X OPTIONS http://localhost:11434/api/chat \
 El proyecto de Vercel (`debate-ia`) **no está conectado a GitHub**: subir cambios a `main` no lo despliega. Para desplegar, ejecuta `vercel --prod` desde la carpeta del proyecto.
 
 1. En Vercel → Settings → Environment Variables, crea `OPENAI_API_KEY` y `MISTRAL_API_KEY`. Las variables `*_MODEL` son opcionales.
+   - Para cambiar una clave desde la terminal: `vercel env update OPENAI_API_KEY production`, que lee el valor por la entrada estándar. Después hay que volver a desplegar.
+   - `OLLAMA_API_KEY` es opcional: solo hace falta con Ollama Cloud o con un túnel protegido con token.
 2. *(Opcional: solo para la moderación en el servidor desde Vercel.)* Vercel no puede llegar al `localhost` de tu ordenador, así que **publica tu Ollama con un túnel** y pon su URL en `OLLAMA_URL`:
 
    ```bash
@@ -261,10 +296,22 @@ El proyecto de Vercel (`debate-ia`) **no está conectado a GitHub**: subir cambi
 - **Personalidades:** `PROFILES` en [`lib/profiles.ts`](lib/profiles.ts).
 - **Número de rondas:** `ROUNDS` en el mismo archivo.
 - **Prompts del debate:** [`lib/debate.ts`](lib/debate.ts).
-- **Prompt, esquema y opciones de la moderadora:** [`lib/moderation.ts`](lib/moderation.ts).
+- **Prompt, esquema y opciones de la moderadora** (incluido el criterio del ganador): [`lib/moderation.ts`](lib/moderation.ts).
+- **Catálogo de expresiones y cuándo usar cada una:** [`lib/expressions.ts`](lib/expressions.ts). Las expresiones habituales de cada personalidad están en el campo `expresiones` de `PROFILES`.
+- **Debate de ejemplo del modo de prueba:** [`lib/expression-demo.ts`](lib/expression-demo.ts).
 - **Paleta:** las variables `--paper`, `--ink`, `--orange`, `--blue` y `--gold` de `.neu-page` en [`app/globals.css`](app/globals.css).
 - **Peinados y colores de cada nivel:** [`components/debate/hair.ts`](components/debate/hair.ts).
 
+## Entrega (0615)
+
+- **Aplicación:** https://debate-ia-pi.vercel.app. Inicia un debate real con los tres modelos; el veredicto de DeepSeek necesita Ollama en el ordenador de quien la abre (ver [Limitaciones](#limitaciones)).
+- **Prueba de los 28 estados:** el botón «🎭 Probar las 28 expresiones» o https://debate-ia-pi.vercel.app/?prueba=1.
+- **Última comprobación (2026-12-09), en la web publicada:**
+  - Debate real completo: 6 turnos, cada uno con su expresión.
+  - Veredicto de DeepSeek: «Gana Mistral», con el cartel «VICTORY» sobre Mistral.
+  - Modo de prueba: los 28 turnos.
+  - Ningún error de JavaScript.
+
 ## Stack
 
-Next.js 16 (App Router), React 19, TypeScript, y Tailwind CSS v4.
+Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4 y BoopFace 0.9 (*lite*).
