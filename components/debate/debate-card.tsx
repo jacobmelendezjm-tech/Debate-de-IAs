@@ -29,10 +29,11 @@ import { DEMO_QUESTION, DEMO_SYNTHESIS, DEMO_TURNS } from "@/lib/expression-demo
 import { MAX_LEVEL } from "@/components/debate/hair"
 import { MODERATION_ATTEMPTS, parseSynthesis } from "@/lib/moderation"
 import {
-  BROWSER_OLLAMA_MODEL,
   BROWSER_OLLAMA_URL,
   OllamaBrowserError,
   checkOllamaFromBrowser,
+  getBrowserOllamaModel,
+  getBrowserOllamaUrl,
   streamModeration,
 } from "@/lib/stream-reply"
 
@@ -135,6 +136,8 @@ export function DebateCard() {
   const [notice, setNotice] = useState("")
   /** Diálogo listo para la moderadora si el veredicto falló: permite reintentar solo el veredicto. */
   const [pendingMod, setPendingMod] = useState<ModerationMessages | null>(null)
+  // Resultado del botón «Comprobar mi Ollama» (ok: null mientras comprueba).
+  const [ollamaCheck, setOllamaCheck] = useState<{ ok: boolean | null; texto: string; pasos?: string[] } | null>(null)
   const [running, setRunning] = useState(false)
   const [phase, setPhase] = useState("")
 
@@ -346,7 +349,7 @@ export function DebateCard() {
         setNotice("Debate detenido. Puedes volver a lanzarlo con la misma configuración.")
         return
       }
-      if (err instanceof OllamaBrowserError) setError({ error: err.message, fallo: "ollama", tipo: err.tipo })
+      if (err instanceof OllamaBrowserError) setError({ error: err.message, fallo: "ollama", tipo: err.tipo, detalles: err.pasos })
       else setError({ error: (err as Error).message })
     } finally {
       // Apaga el bucle de animación: entre debates no debe consumir nada.
@@ -373,7 +376,7 @@ export function DebateCard() {
         if (attempt >= MODERATION_ATTEMPTS) throw new OllamaBrowserError((err as Error).message, "respuesta_invalida")
       }
     }
-    showVerdict({ quien: "deepseek", modelo: BROWSER_OLLAMA_MODEL, ...synthesis })
+    showVerdict({ quien: "deepseek", modelo: getBrowserOllamaModel(), ...synthesis })
     setPendingMod(null)
   }
 
@@ -394,12 +397,29 @@ export function DebateCard() {
       await moderateInBrowser(messages, controller.signal)
     } catch (err) {
       if ((err as Error).name === "AbortError") setNotice("Veredicto detenido.")
-      else if (err instanceof OllamaBrowserError) setError({ error: err.message, fallo: "ollama", tipo: err.tipo })
+      else if (err instanceof OllamaBrowserError) setError({ error: err.message, fallo: "ollama", tipo: err.tipo, detalles: err.pasos })
       else setError({ error: (err as Error).message })
     } finally {
       setRunning(false)
       setTyping(null)
       setPhase("")
+    }
+  }
+
+  /** Comprueba el Ollama de este ordenador sin lanzar un debate (y sin gastar en OpenAI y Mistral). */
+  async function testOllama() {
+    setOllamaCheck({ ok: null, texto: "Comprobando tu Ollama…" })
+    try {
+      await checkOllamaFromBrowser(AbortSignal.timeout(60_000))
+      setOllamaCheck({
+        ok: true,
+        texto: `Ollama responde en ${getBrowserOllamaUrl()} y usará ${getBrowserOllamaModel()}: DeepSeek podrá dar el veredicto.`,
+      })
+    } catch (err) {
+      if (err instanceof OllamaBrowserError) setOllamaCheck({ ok: false, texto: err.message, pasos: err.pasos })
+      else if ((err as Error).name === "TimeoutError")
+        setOllamaCheck({ ok: false, texto: "Ollama no ha respondido en 60 s. Si el navegador te ha preguntado por la red local, pulsa «Permitir»." })
+      else setOllamaCheck({ ok: false, texto: (err as Error).message })
     }
   }
 
@@ -586,6 +606,36 @@ export function DebateCard() {
               showDescription
             />
           </div>
+          {moderacion === "navegador" && (
+            <div className="neu-ollama-check">
+              <button
+                type="button"
+                className="neu-soft neu-demo neu-check"
+                onClick={testOllama}
+                disabled={running || ollamaCheck?.ok === null}
+              >
+                🔌 Comprobar mi Ollama
+              </button>
+              {ollamaCheck && (
+                <div
+                  className={`neu-check-result${ollamaCheck.ok ? " ok" : ollamaCheck.ok === false ? " bad" : ""}`}
+                  role="status"
+                >
+                  <p>
+                    {ollamaCheck.ok ? "✅ " : ollamaCheck.ok === false ? "⚠️ " : ""}
+                    {ollamaCheck.texto}
+                  </p>
+                  {ollamaCheck.pasos && (
+                    <ul className="neu-error-list">
+                      {ollamaCheck.pasos.map((d, i) => (
+                        <li key={i}>{d}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
           <div className="neu-row">
             <label htmlFor="pregunta" className="sr-only">
               Pregunta del debate

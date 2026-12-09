@@ -232,7 +232,23 @@ En `localhost`, el selector "Moderación" empieza en **Servidor**, que es lo que
 Variables opcionales, que se incrustan al compilar:
 
 - `NEXT_PUBLIC_OLLAMA_URL`: por defecto `http://localhost:11434`.
-- `NEXT_PUBLIC_OLLAMA_MODEL`: por defecto `deepseek-r1:8b`.
+- `NEXT_PUBLIC_OLLAMA_MODEL`: por defecto `deepseek-r1:8b`. Si quien abre la web no lo tiene pero sí otro DeepSeek (por ejemplo `deepseek-r1:latest` o `deepseek-r1:14b`), se usa ese, preferiblemente uno local antes que uno `:cloud`.
+
+Si `localhost` no responde, se prueba también `127.0.0.1` (y al revés).
+
+### Comprobar Ollama antes de debatir
+
+Con la moderación en **Navegador**, el botón **«🔌 Comprobar mi Ollama»** comprueba el Ollama de quien abre la web sin lanzar un debate, así que no gasta en OpenAI ni en Mistral. Dice si DeepSeek podrá dar el veredicto y con qué modelo o, si no, **qué falla exactamente** y cómo arreglarlo:
+
+| Diagnóstico | Qué significa | Qué hacer |
+| --- | --- | --- |
+| «Ollama está abierto…, pero rechaza las peticiones de esta web» | `OLLAMA_ORIGINS` no incluye la web | Añadir `https://debate-ia-pi.vercel.app` (separado por comas de las otras webs, o `https://*.vercel.app`) y reiniciar Ollama |
+| «El navegador ha bloqueado el acceso a la red local» | Chrome o Edge tienen denegado el permiso | Configuración del sitio → «Acceso a la red local» → Permitir |
+| «Brave bloquea…» / «Safari no deja…» | El navegador no permite llamar a `localhost` | Desactivar los escudos de Brave o usar Chrome, Edge o Firefox |
+| «No hay respuesta de Ollama…» | Ollama no está abierto en ese ordenador (o está en otro equipo, WSL o Docker) | Abrir Ollama; `ollama list` debe responder |
+| «…no tiene ningún modelo DeepSeek» | Ollama acepta la web, pero falta el modelo | `ollama pull deepseek-r1:8b` |
+
+El mismo diagnóstico aparece si falla el veredicto al final de un debate.
 
 ### Configurar Ollama para que acepte la web de Vercel (CORS)
 
@@ -267,9 +283,10 @@ curl -i -X OPTIONS http://localhost:11434/api/chat \
   - Chrome y Edge pueden pedir permiso de "acceso a la red local" la primera vez.
   - Safari bloquea `http://localhost` desde una página `https`.
   - Brave lo bloquea con los escudos activados.
-- **Quién puede usarla.** Solo quien tenga Ollama abierto **en su propio ordenador**, con `deepseek-r1:8b` descargado y `OLLAMA_ORIGINS` configurado. Un visitante sin Ollama (por ejemplo, un compañero en su portátil) ve igualmente el debate completo entre OpenAI y Mistral. Solo falta el veredicto: aparece el aviso "No se pudo conectar con Ollama…" con el botón «Reintentar solo el veredicto», que no repite el debate ni vuelve a gastar en OpenAI y Mistral.
+- **Quién puede usarla.** Solo quien tenga Ollama abierto **en su propio ordenador**, con `deepseek-r1:8b` descargado y `OLLAMA_ORIGINS` configurado. Un visitante sin Ollama (por ejemplo, un compañero en su portátil) ve igualmente el debate completo entre OpenAI y Mistral. Solo falta el veredicto: aparece un aviso que dice qué falla en ese ordenador, con el botón «Reintentar solo el veredicto», que no repite el debate ni vuelve a gastar en OpenAI y Mistral.
 - **Qué queda visible en el navegador.** Las intervenciones, el prompt de la moderadora, la URL y el modelo de Ollama (están en el bundle y en DevTools). Las API keys de OpenAI y Mistral **no** son visibles: solo se usan en el servidor.
-- **CORS y Ollama apagado dan el mismo error.** El navegador no deja distinguirlos, así que el mensaje dice qué revisar en cada caso.
+- **CORS y Ollama apagado dan el mismo error en el navegador** (un `TypeError` sin detalles). Para distinguirlos, la web repite la petición en modo `no-cors`: la respuesta no se puede leer, pero si llega significa que Ollama está abierto y que lo que falla es `OLLAMA_ORIGINS`. Si tampoco llega, mira el permiso de red local del navegador y, por último, avisa de que Ollama no responde.
+- **Cada ordenador se configura aparte.** Que Ollama funcione con otra app (por ejemplo, la de otro alumno) no significa que acepte esta: `OLLAMA_ORIGINS` tiene que incluir **esta** dirección.
 - **Ollama Cloud no sirve gratis.** Lo comprobamos el 2026-12-03: los modelos de DeepSeek en la nube (`deepseek-v4.1-flash:cloud` y `deepseek-v4-pro:cloud`) piden créditos de pago con el plan gratuito, y los anteriores (`deepseek-v3.1`, `deepseek-v3.2`, `deepseek-v4-flash`) están retirados. El servidor ya admite `OLLAMA_API_KEY`: con una cuenta de pago bastaría con configurar `OLLAMA_URL=https://ollama.com`, `OLLAMA_API_KEY` y `OLLAMA_MODEL`.
 - **Alternativa si la app pública debe usar siempre tu Ollama.** Usa `moderacion: "servidor"` y expón Ollama con un túnel (ver abajo), o instálalo en un servidor propio (un VPS con GPU), protegido con autenticación (por ejemplo, Cloudflare Access o un proxy con token). Así cualquier visitante usa tu modelo, pero también consume tus recursos.
 
