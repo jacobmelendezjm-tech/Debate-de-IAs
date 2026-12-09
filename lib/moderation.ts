@@ -54,30 +54,30 @@ export function transcript(turns: DebateTurn[]) {
   return turns.map((t) => `${DEBATERS[t.quien].nombre}: ${t.texto}`).join("\n\n")
 }
 
+/** Persona de DeepSeek: la moderadora. streamReply("ollama") la añade como system prompt. */
+export const MODERATOR_SYSTEM_PROMPT =
+  "Eres la moderadora de un debate entre OpenAI y Mistral. Eres neutral y precisa. " +
+  "Analiza SOLO lo que se ha dicho en las intervenciones y devuelve un JSON con: " +
+  '"acuerdos" (lista de 1 a 3 puntos en los que ambos coinciden), ' +
+  '"desacuerdos" (lista de 1 a 3 puntos en los que discrepan, indicando la postura de cada uno), ' +
+  '"cuestion_abierta" (UNA sola pregunta breve, de menos de 30 palabras, que el debate deja sin resolver), ' +
+  '"ganador" ("openai" o "mistral" según quién haya argumentado mejor: más evidencias, mejor respuesta a las ' +
+  'objeciones del rival y más coherencia. DEBES elegir un ganador; usa "empate" solo en el caso excepcional ' +
+  'de que sea imposible distinguir quién argumentó mejor), ' +
+  '"motivo_ganador" (una frase que justifique tu decisión) y ' +
+  '"expresion" (la expresión de tu avatar al anunciar la conclusión, según cómo ha ido el debate: ' +
+  "por ejemplo think o ponder si queda muy abierto, affirm o bow si hubo acuerdo, surprise si el resultado es inesperado). " +
+  "Cada punto debe ocupar una sola frase. No repitas ideas. Escribe en español.\n\n" +
+  EXPRESSION_GUIDE
+
+/** Lo que recibe la moderadora: la pregunta y el diálogo completo. */
+export function moderatorUserMessage(pregunta: string, turns: DebateTurn[]): ChatMessage {
+  return { role: "user", content: `Pregunta del debate: "${pregunta}"\n\nIntervenciones:\n${transcript(turns)}` }
+}
+
+/** Mensajes completos (system + user): los usa la moderación en el servidor de POST /api/debate. */
 export function moderatorMessages(pregunta: string, turns: DebateTurn[]): ChatMessage[] {
-  return [
-    {
-      role: "system",
-      content:
-        "Eres la moderadora de un debate entre OpenAI y Mistral. Eres neutral y precisa. " +
-        "Analiza SOLO lo que se ha dicho en las intervenciones y devuelve un JSON con: " +
-        '"acuerdos" (lista de 1 a 3 puntos en los que ambos coinciden), ' +
-        '"desacuerdos" (lista de 1 a 3 puntos en los que discrepan, indicando la postura de cada uno), ' +
-        '"cuestion_abierta" (UNA sola pregunta breve, de menos de 30 palabras, que el debate deja sin resolver), ' +
-        '"ganador" ("openai" o "mistral" según quién haya argumentado mejor: más evidencias, mejor respuesta a las ' +
-        'objeciones del rival y más coherencia. DEBES elegir un ganador; usa "empate" solo en el caso excepcional ' +
-        'de que sea imposible distinguir quién argumentó mejor), ' +
-        '"motivo_ganador" (una frase que justifique tu decisión) y ' +
-        '"expresion" (la expresión de tu avatar al anunciar la conclusión, según cómo ha ido el debate: ' +
-        "por ejemplo think o ponder si queda muy abierto, affirm o bow si hubo acuerdo, surprise si el resultado es inesperado). " +
-        "Cada punto debe ocupar una sola frase. No repitas ideas. Escribe en español.\n\n" +
-        EXPRESSION_GUIDE,
-    },
-    {
-      role: "user",
-      content: `Pregunta del debate: "${pregunta}"\n\nIntervenciones:\n${transcript(turns)}`,
-    },
-  ]
+  return [{ role: "system", content: MODERATOR_SYSTEM_PROMPT }, moderatorUserMessage(pregunta, turns)]
 }
 
 /** Convierte el texto de la moderadora en una síntesis válida, o lanza un Error con el motivo. */

@@ -15,26 +15,25 @@ import {
   MODERATOR,
   PROFILES,
   ROUNDS,
+  findProfile,
+  type ChatMessage,
   type DebateError,
-  type DebateEvent,
-  type DebateResponse,
   type DebateTurn,
   type Debater,
-  type Moderacion,
   type ModeratorSynthesis,
 } from "@/lib/profiles"
-import { readNdjson } from "@/lib/ndjson"
 import { EXPRESSION_LABELS, type Expression } from "@/lib/expressions"
 import { DEMO_QUESTION, DEMO_SYNTHESIS, DEMO_TURNS } from "@/lib/expression-demo"
 import { MAX_LEVEL } from "@/components/debate/hair"
-import { MODERATION_ATTEMPTS, parseSynthesis } from "@/lib/moderation"
+import { MODERATION_ATTEMPTS, moderatorUserMessage, parseSynthesis } from "@/lib/moderation"
+import { debaterMessages } from "@/lib/prompts"
 import {
-  BROWSER_OLLAMA_URL,
   OllamaBrowserError,
+  ServerReplyError,
   checkOllamaFromBrowser,
   getBrowserOllamaModel,
   getBrowserOllamaUrl,
-  streamModeration,
+  streamReply,
 } from "@/lib/stream-reply"
 
 const PROFILE_OPTIONS: NeuOption[] = PROFILES.map((p) => ({
@@ -42,11 +41,6 @@ const PROFILE_OPTIONS: NeuOption[] = PROFILES.map((p) => ({
   label: p.nombre,
   description: p.descripcion,
 }))
-
-const MODERATION_OPTIONS_UI: NeuOption[] = [
-  { value: "navegador", label: "Navegador", description: "Tu navegador llama a tu Ollama local." },
-  { value: "servidor", label: "Servidor", description: "El servidor llama a Ollama (OLLAMA_URL)." },
-]
 
 const PART_LABEL: Record<string, string> = {
   openai: "OpenAI",
@@ -91,8 +85,9 @@ const DEMO_VIEW_TURNS: ViewTurn[] = DEMO_TURNS.map((t, i) => ({
   texto: t.texto,
   expresion: t.expresion,
 }))
-type ModerationMessages = NonNullable<DebateResponse["moderadora_pendiente"]>["messages"]
-type DebateRequest = { pregunta: string; perfiles: Record<Debater, string>; moderacion: Moderacion }
+/** Lo que se envía a la moderadora (sin system prompt: streamReply("ollama") añade el de su persona). */
+type ModerationMessages = ChatMessage[]
+type DebateRequest = { pregunta: string; perfiles: Record<Debater, string> }
 
 const FILTERS: { value: Filter; label: string }[] = [
   { value: "todos", label: "Todos" },
@@ -117,8 +112,6 @@ export function DebateCard() {
     openai: "analitica",
     mistral: "esceptica",
   })
-  // En localhost el servidor llega a Ollama; en Vercel no, así que modera el navegador.
-  const [moderacion, setModeracion] = useState<Moderacion>("navegador")
 
   // ── Debate recibido ──
   const [asked, setAsked] = useState<DebateRequest | null>(null)
@@ -131,7 +124,6 @@ export function DebateCard() {
   const typewriter = useTypewriter(useCallback((t: DebateTurn) => setTurns((prev) => [...prev, t]), []))
   const { draft } = typewriter
   const [moderadora, setModeradora] = useState<ModeratorSynthesis | null>(null)
-  const [moderadaEn, setModeradaEn] = useState<Moderacion | null>(null)
   const [error, setError] = useState<DebateError | null>(null)
   const [notice, setNotice] = useState("")
   /** Diálogo listo para la moderadora si el veredicto falló: permite reintentar solo el veredicto. */
@@ -155,17 +147,6 @@ export function DebateCard() {
   const viewerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    const local = ["localhost", "127.0.0.1"].includes(window.location.hostname)
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- depende de window, solo existe en el cliente
-    if (local) setModeracion("servidor")
-    // Si el servidor tiene un Ollama accesible desde internet (Ollama Cloud o un túnel), modera él:
-    // así cualquier visitante puede hacer un debate real sin tener Ollama en su ordenador.
-    fetch("/api/debate")
-      .then((r) => r.json())
-      .then((d: { moderacion_por_defecto?: Moderacion }) => {
-        if (d.moderacion_por_defecto === "servidor") setModeracion("servidor")
-      })
-      .catch(() => {})
     // Enlace directo al modo de prueba: /?prueba=1
     if (new URLSearchParams(window.location.search).has("prueba")) startDemo()
     return () => abortRef.current?.abort()
@@ -268,7 +249,6 @@ export function DebateCard() {
     typewriter.start()
     setTyping(null)
     setModeradora(null)
-    setModeradaEn(null)
     setError(null)
     setNotice("")
     setPendingMod(null)
@@ -279,77 +259,62 @@ export function DebateCard() {
     // El campo de texto se desactiva: el foco pasa al visor para seguir con el teclado (← →).
     requestAnimationFrame(() => viewerRef.current?.focus())
 
+    // Turnos terminados: con ellos se monta el siguiente turno y, al final, el veredicto.
+    const done: DebateTurn[] = []
+    const cfg = {
+      pregunta: req.pregunta,
+      perfiles: {
+        openai: findProfile(req.perfiles.openai) ?? PROFILES[0],
+        mistral: findProfile(req.perfiles.mistral) ?? PROFILES[0],
+      },
+    }
     try {
-      // 1. Modo navegador: se comprueba Ollama en el ordenador de quien abre la web. Si no lo tiene
-      //    (p. ej. un compañero sin Ollama), el debate se hace igual y solo falta el veredicto.
-      let ollamaIssue: OllamaBrowserError | null = null
-      if (req.moderacion === "navegador") {
-        setPhase(`Comprobando Ollama en ${BROWSER_OLLAMA_URL}`)
-        try {
-          await checkOllamaFromBrowser(signal)
-        } catch (err) {
-          if (!(err instanceof OllamaBrowserError)) throw err
-          ollamaIssue = err
+      // 1. OpenAI y Mistral, por turnos: streamReply("openai" | "mistral") pasa por /api/openai y
+      //    /api/mistral, porque sus API keys no pueden ir al navegador. El texto llega en streaming
+      //    y, al terminar, el servidor devuelve el turno validado (modelo, personalidad, expresión).
+      for (let round = 1; round <= ROUNDS; round++) {
+        for (const who of ["openai", "mistral"] as Debater[]) {
+          const numero = done.length + 1
+          setPhase("")
+          setTyping(who)
+          const reply = streamReply(who, debaterMessages(cfg, who, round, done), signal)
+          let step = await reply.next()
+          while (!step.done) {
+            setTyping(null)
+            typewriter.fragment(who, numero, step.value)
+            step = await reply.next()
+          }
+          if (!step.value) throw new Error("El servidor no devolvió el turno.")
+          const { modelo, personalidad, texto, expresion } = step.value
+          const turno: DebateTurn = { numero, quien: who, modelo, perfil: personalidad, personalidad, texto, expresion }
+          setTyping(null)
+          typewriter.finish(turno)
+          done.push(turno)
         }
       }
-      setPhase("Preparando el debate")
-
-      // 2. El servidor valida y coordina el debate, y manda cada turno en cuanto está listo.
-      const res = await fetch("/api/debate?stream=1", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(req),
-        signal,
-      })
-      // Entrada inválida u Ollama caído: el servidor responde un JSON de error normal, sin stream.
-      if (!res.ok || !res.body) {
-        const data = await res.json().catch(() => ({ error: `Error ${res.status}` }))
-        return setError(data as DebateError)
-      }
-
-      let final: DebateResponse | null = null
-      for await (const ev of readNdjson<DebateEvent>(res.body)) {
-        if (ev.tipo === "inicio") {
-          setPhase("")
-          setModeradaEn(ev.moderacion)
-        } else if (ev.tipo === "escribiendo") {
-          setPhase("")
-          setTyping(ev.quien)
-        } else if (ev.tipo === "fragmento") {
-          setTyping(null)
-          typewriter.fragment(ev.quien, ev.numero, ev.texto)
-        } else if (ev.tipo === "turno") {
-          setTyping(null)
-          typewriter.finish(ev.turno)
-        } else if (ev.tipo === "error") {
-          // Primero se termina de escribir lo que ya llegó; después, el error.
-          await typewriter.drained(signal)
-          setTyping(null)
-          return setError(ev.error)
-        } else if (ev.tipo === "fin") {
-          final = ev.resultado
-        }
-      }
-      if (!final) throw new Error("La conexión con el servidor se cortó antes de terminar el debate.")
-      // Espera a que el último turno termine de escribirse antes de la síntesis.
+      // Espera a que el último turno termine de escribirse antes del veredicto.
       await typewriter.drained(signal)
       setTyping(null)
-      if (final.moderadora) showVerdict(final.moderadora)
 
-      // 3. Modo navegador: el navegador envía el diálogo a su Ollama local, en streaming.
-      //    Mientras tanto, los turnos ya recibidos se pueden recorrer.
-      if (final.moderadora_pendiente) {
-        setPendingMod(final.moderadora_pendiente.messages)
-        if (ollamaIssue) throw ollamaIssue
-        await moderateInBrowser(final.moderadora_pendiente.messages, signal)
-      }
+      // 2. DeepSeek, la moderadora: streamReply("ollama") llama DESDE EL NAVEGADOR a tu Ollama
+      //    (http://localhost:11434/api/chat). Mientras tanto, los turnos se pueden recorrer.
+      const messages = [moderatorUserMessage(req.pregunta, done)]
+      setPendingMod(messages)
+      await moderateInBrowser(messages, signal)
     } catch (err) {
       if ((err as Error).name === "AbortError") {
         typewriter.stop()
         setNotice("Debate detenido. Puedes volver a lanzarlo con la misma configuración.")
         return
       }
-      if (err instanceof OllamaBrowserError) setError({ error: err.message, fallo: "ollama", tipo: err.tipo, detalles: err.pasos })
+      if (err instanceof ServerReplyError) {
+        // Falló OpenAI o Mistral: se termina de escribir lo que ya estaba completo; después, el error.
+        typewriter.dropUnfinished()
+        await typewriter.drained(signal).catch(() => {})
+        setTyping(null)
+        setError({ ...err.body, turnos_completados: done })
+      } else if (err instanceof OllamaBrowserError)
+        setError({ error: err.message, fallo: "ollama", tipo: err.tipo, detalles: err.pasos })
       else setError({ error: (err as Error).message })
     } finally {
       // Apaga el bucle de animación: entre debates no debe consumir nada.
@@ -360,14 +325,14 @@ export function DebateCard() {
     }
   }
 
-  /** La moderadora en el navegador: envía el diálogo al Ollama local y guarda el veredicto. */
+  /** La moderadora: streamReply("ollama") envía el diálogo al Ollama de este ordenador y se guarda el veredicto. */
   async function moderateInBrowser(messages: ModerationMessages, signal: AbortSignal) {
     setTyping("deepseek")
     let synthesis
     for (let attempt = 1; ; attempt++) {
       // El texto en bruto (JSON a medio escribir) no se muestra: solo el resultado final.
       let text = ""
-      for await (const chunk of streamModeration(messages, signal)) text += chunk
+      for await (const chunk of streamReply("ollama", messages, signal)) text += chunk
       try {
         synthesis = parseSynthesis(text)
         break
@@ -391,9 +356,6 @@ export function DebateCard() {
     setError(null)
     setNotice("")
     try {
-      setPhase(`Comprobando Ollama en ${BROWSER_OLLAMA_URL}`)
-      await checkOllamaFromBrowser(controller.signal)
-      setPhase("")
       await moderateInBrowser(messages, controller.signal)
     } catch (err) {
       if ((err as Error).name === "AbortError") setNotice("Veredicto detenido.")
@@ -435,14 +397,13 @@ export function DebateCard() {
     typewriter.stop()
     setDemo(true)
     setRunning(false)
-    setAsked({ pregunta: DEMO_QUESTION, perfiles: { openai: "analitica", mistral: "esceptica" }, moderacion })
+    setAsked({ pregunta: DEMO_QUESTION, perfiles: { openai: "analitica", mistral: "esceptica" } })
     setTurns(DEMO_VIEW_TURNS)
     setTyping(null)
     setError(null)
     setNotice("")
     setPendingMod(null)
     setModeradora({ quien: "deepseek", modelo: "modo de prueba", ...DEMO_SYNTHESIS })
-    setModeradaEn(null)
     setFilter("todos")
     setFollow(false)
     setPos(0)
@@ -453,7 +414,7 @@ export function DebateCard() {
   function onSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!canSubmit) return
-    void run({ pregunta: trimmed, perfiles, moderacion })
+    void run({ pregunta: trimmed, perfiles })
   }
 
   function retry() {
@@ -462,7 +423,6 @@ export function DebateCard() {
     // Se conservan la pregunta y las personalidades del intento fallido.
     setPregunta(req.pregunta)
     setPerfiles(req.perfiles)
-    setModeracion(req.moderacion)
     void run(req)
   }
 
@@ -596,46 +556,35 @@ export function DebateCard() {
                 showDescription
               />
             ))}
-            <NeuSelect
-              label="Moderación"
-              color={MODERATOR.color}
-              value={moderacion}
-              disabled={running}
-              options={MODERATION_OPTIONS_UI}
-              onChange={(v) => setModeracion(v as Moderacion)}
-              showDescription
-            />
           </div>
-          {moderacion === "navegador" && (
-            <div className="neu-ollama-check">
-              <button
-                type="button"
-                className="neu-soft neu-demo neu-check"
-                onClick={testOllama}
-                disabled={running || ollamaCheck?.ok === null}
+          <div className="neu-ollama-check">
+            <button
+              type="button"
+              className="neu-soft neu-demo neu-check"
+              onClick={testOllama}
+              disabled={running || ollamaCheck?.ok === null}
+            >
+              🔌 Comprobar mi Ollama
+            </button>
+            {ollamaCheck && (
+              <div
+                className={`neu-check-result${ollamaCheck.ok ? " ok" : ollamaCheck.ok === false ? " bad" : ""}`}
+                role="status"
               >
-                🔌 Comprobar mi Ollama
-              </button>
-              {ollamaCheck && (
-                <div
-                  className={`neu-check-result${ollamaCheck.ok ? " ok" : ollamaCheck.ok === false ? " bad" : ""}`}
-                  role="status"
-                >
-                  <p>
-                    {ollamaCheck.ok ? "✅ " : ollamaCheck.ok === false ? "⚠️ " : ""}
-                    {ollamaCheck.texto}
-                  </p>
-                  {ollamaCheck.pasos && (
-                    <ul className="neu-error-list">
-                      {ollamaCheck.pasos.map((d, i) => (
-                        <li key={i}>{d}</li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
+                <p>
+                  {ollamaCheck.ok ? "✅ " : ollamaCheck.ok === false ? "⚠️ " : ""}
+                  {ollamaCheck.texto}
+                </p>
+                {ollamaCheck.pasos && (
+                  <ul className="neu-error-list">
+                    {ollamaCheck.pasos.map((d, i) => (
+                      <li key={i}>{d}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
           <div className="neu-row">
             <label htmlFor="pregunta" className="sr-only">
               Pregunta del debate
@@ -894,7 +843,7 @@ export function DebateCard() {
                 <span className="neu-turn">
                   {" "}
                   · {moderadora.modelo}
-                  {moderadaEn && ` · en el ${moderadaEn}`}
+                  {!demo && " · en tu navegador"}
                 </span>
               )}
             </h2>

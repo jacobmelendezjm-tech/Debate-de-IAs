@@ -1,17 +1,19 @@
 /**
- * Llamadas a Ollama DESDE EL NAVEGADOR.
+ * streamReply(provider, messages, signal): la respuesta de cada modelo en streaming (async generator).
  *
- * En Vercel, las rutas /api se ejecutan en los servidores de Vercel, y allí "localhost"
- * es esa máquina, no tu ordenador: por eso el servidor no puede llegar a tu Ollama.
- * El navegador, en cambio, sí se ejecuta en tu ordenador, así que puede llamar a
- * http://localhost:11434 directamente (si Ollama acepta el origen de la web: OLLAMA_ORIGINS).
+ * Por qué Ollama no puede ir por el servidor en Vercel: las rutas /api se ejecutan en los servidores
+ * de Vercel, y allí "localhost" es esa máquina, no tu ordenador; en ella no hay ningún Ollama.
+ * El navegador, en cambio, sí se ejecuta en tu ordenador, así que llama a tu Ollama directamente
+ * (si Ollama acepta el origen de la web: variable OLLAMA_ORIGINS).
  *
- * Aquí no hay secretos: OpenAI y Mistral siguen pasando por el servidor (/api/debate),
- * porque sus API keys no pueden llegar al navegador.
+ * - "ollama" (DeepSeek, la moderadora): fetch DESDE EL NAVEGADOR a http://localhost:11434/api/chat,
+ *   añadiendo el system prompt de la persona (la moderadora) y leyendo la respuesta NDJSON.
+ * - "openai" y "mistral": por las rutas del servidor /api/openai y /api/mistral, porque las
+ *   API keys NO pueden ir al navegador.
  */
-import { MODERATION_OPTIONS, SYNTHESIS_SCHEMA } from "./moderation"
+import { MODERATION_OPTIONS, MODERATOR_SYSTEM_PROMPT, SYNTHESIS_SCHEMA } from "./moderation"
 import { readNdjson } from "./ndjson"
-import type { ChatMessage } from "./profiles"
+import type { ChatMessage, DebateError, ReplyEvent, ServerTurn } from "./profiles"
 
 // Next.js incrusta las variables NEXT_PUBLIC_* al compilar: hay que escribirlas literalmente.
 export const BROWSER_OLLAMA_URL = (
@@ -19,7 +21,10 @@ export const BROWSER_OLLAMA_URL = (
 ).replace(/\/+$/, "")
 export const BROWSER_OLLAMA_MODEL = process.env.NEXT_PUBLIC_OLLAMA_MODEL || "deepseek-r1:8b"
 
-export type BrowserProvider = "ollama"
+export type Provider = "ollama" | "openai" | "mistral"
+
+/** Tiempo máximo del veredicto de la moderadora en el navegador. */
+export const BROWSER_OLLAMA_TIMEOUT_MS = 120_000
 
 type ErrorTipo = "no_disponible" | "configuracion" | "error_proveedor" | "respuesta_invalida" | "timeout"
 
@@ -190,80 +195,114 @@ export async function checkOllamaFromBrowser(signal?: AbortSignal) {
   activeModel = found
 }
 
-type StreamOptions = {
-  /** System prompt que se antepone si `messages` no trae uno. */
-  system?: string
-  /** Esquema JSON que Ollama debe cumplir (structured outputs). */
-  format?: object
-  /** Opciones de generación de Ollama (num_ctx, temperature, num_predict…). */
-  ollamaOptions?: Record<string, number>
+/** Error de OpenAI o Mistral que devuelve su ruta del servidor (con el formato de DebateError). */
+export class ServerReplyError extends Error {
+  constructor(public body: DebateError) {
+    super(body.error)
+    this.name = "ServerReplyError"
+  }
 }
 
 /**
- * Devuelve la respuesta del modelo en streaming, trozo a trozo (async generator).
- * Ollama responde en NDJSON: un objeto JSON por línea, con { message: { content }, done }.
+ * Devuelve el texto de la respuesta en streaming, trozo a trozo (async generator).
+ * Con "openai" y "mistral", al terminar devuelve (return) el turno validado por el servidor:
+ * quién es, el modelo, la personalidad y la expresión.
  */
 export async function* streamReply(
-  provider: BrowserProvider,
+  provider: Provider,
   messages: ChatMessage[],
-  signal?: AbortSignal,
-  options: StreamOptions = {}
-): AsyncGenerator<string> {
-  if (provider !== "ollama") throw new Error(`Proveedor no soportado en el navegador: ${provider}`)
+  signal?: AbortSignal
+): AsyncGenerator<string, ServerTurn | undefined> {
+  if (provider === "ollama") {
+    yield* streamOllama(messages, signal)
+    return undefined
+  }
+  return yield* streamFromServer(provider, messages, signal)
+}
 
-  const withSystem =
-    options.system && messages[0]?.role !== "system"
-      ? [{ role: "system" as const, content: options.system }, ...messages]
-      : messages
-
-  const res = await ollamaFetch("/api/chat", {
+/** POST /api/chat de Ollama con el modelo DeepSeek en uso y el formato JSON del veredicto. */
+function postChat(messages: ChatMessage[], signal: AbortSignal) {
+  return ollamaFetch("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     signal,
     body: JSON.stringify({
       model: activeModel,
-      messages: withSystem,
+      messages,
       stream: true,
       think: false,
-      ...(options.format ? { format: options.format } : {}),
-      options: options.ollamaOptions ?? { num_ctx: 8192 },
+      format: SYNTHESIS_SCHEMA,
+      options: MODERATION_OPTIONS,
     }),
   })
-  if (!res.ok || !res.body)
-    throw new OllamaBrowserError(
-      `Ollama respondió ${res.status}: ${(await res.text().catch(() => "")).slice(0, 200)}`,
-      "error_proveedor"
-    )
+}
 
-  type Chunk = { message?: { content?: string }; error?: string; done?: boolean }
+/** "ollama": el navegador llama a tu Ollama. Responde en NDJSON: { message: { content }, done } por línea. */
+async function* streamOllama(messages: ChatMessage[], signal?: AbortSignal): AsyncGenerator<string> {
+  // En esta app, la persona de DeepSeek es la moderadora: su system prompt va delante.
+  const withSystem: ChatMessage[] =
+    messages[0]?.role === "system" ? messages : [{ role: "system", content: MODERATOR_SYSTEM_PROMPT }, ...messages]
+  const timeout = AbortSignal.timeout(BROWSER_OLLAMA_TIMEOUT_MS)
+  const limited = signal ? AbortSignal.any([signal, timeout]) : timeout
   try {
-    for await (const chunk of readNdjson<Chunk>(res.body)) {
-      if (chunk.error) throw new OllamaBrowserError(`Ollama: ${chunk.error}`, "error_proveedor")
-      if (chunk.message?.content) yield chunk.message.content
+    let res = await postChat(withSystem, limited)
+    // 404 = no tiene ese modelo. Si tiene otro DeepSeek (p. ej. deepseek-r1:latest), se usa ese.
+    if (res.status === 404) {
+      await res.body?.cancel()
+      await checkOllamaFromBrowser(limited)
+      res = await postChat(withSystem, limited)
+    }
+    if (!res.ok || !res.body)
+      throw new OllamaBrowserError(
+        `Ollama respondió ${res.status}: ${(await res.text().catch(() => "")).slice(0, 200)}`,
+        "error_proveedor"
+      )
+
+    type Chunk = { message?: { content?: string }; error?: string; done?: boolean }
+    try {
+      for await (const chunk of readNdjson<Chunk>(res.body)) {
+        if (chunk.error) throw new OllamaBrowserError(`Ollama: ${chunk.error}`, "error_proveedor")
+        if (chunk.message?.content) yield chunk.message.content
+      }
+    } catch (err) {
+      if (err instanceof SyntaxError)
+        throw new OllamaBrowserError("Ollama devolvió una línea que no es JSON", "respuesta_invalida")
+      throw err
     }
   } catch (err) {
-    if (err instanceof SyntaxError)
-      throw new OllamaBrowserError("Ollama devolvió una línea que no es JSON", "respuesta_invalida")
+    if (timeout.aborted && !signal?.aborted)
+      throw new OllamaBrowserError(`Ollama no terminó el veredicto en ${BROWSER_OLLAMA_TIMEOUT_MS / 1000} s`, "timeout")
     throw err
   }
 }
 
-export const BROWSER_OLLAMA_TIMEOUT_MS = 120_000
-
-/** Atajo para la moderadora: streaming con el esquema de la síntesis y tiempo máximo. */
-export async function* streamModeration(messages: ChatMessage[], signal: AbortSignal) {
-  const timeout = AbortSignal.timeout(BROWSER_OLLAMA_TIMEOUT_MS)
-  try {
-    yield* streamReply("ollama", messages, AbortSignal.any([signal, timeout]), {
-      format: SYNTHESIS_SCHEMA,
-      ollamaOptions: MODERATION_OPTIONS,
-    })
-  } catch (err) {
-    if (timeout.aborted && !signal.aborted)
-      throw new OllamaBrowserError(
-        `Ollama no terminó la síntesis en ${BROWSER_OLLAMA_TIMEOUT_MS / 1000} s`,
-        "timeout"
-      )
-    throw err
+/** "openai" y "mistral": la ruta del servidor llama al modelo con la API key y reenvía el texto. */
+async function* streamFromServer(
+  provider: "openai" | "mistral",
+  messages: ChatMessage[],
+  signal?: AbortSignal
+): AsyncGenerator<string, ServerTurn> {
+  const res = await fetch(`/api/${provider}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ messages }),
+    signal,
+  })
+  // Petición no válida (400): el servidor responde un JSON de error normal, sin stream.
+  if (!res.ok || !res.body) {
+    const body = (await res.json().catch(() => null)) as DebateError | null
+    throw new ServerReplyError(body?.error ? body : { error: `El servidor respondió ${res.status}`, fallo: provider })
   }
+  let turno: ServerTurn | null = null
+  for await (const ev of readNdjson<ReplyEvent>(res.body)) {
+    if (ev.tipo === "fragmento") yield ev.texto
+    else if (ev.tipo === "turno") turno = ev.turno
+    else if (ev.tipo === "error") throw new ServerReplyError(ev.error)
+  }
+  if (!turno)
+    throw new ServerReplyError({
+      error: "La conexión con el servidor se cortó antes de terminar el turno.",
+      fallo: provider,
+    })
+  return turno
 }

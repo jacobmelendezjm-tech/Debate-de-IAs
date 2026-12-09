@@ -112,6 +112,16 @@ export function useTypewriter(onTurnDone: (turn: DebateTurn) => void) {
     finish: useCallback((turn: DebateTurn) => {
       entry(turn.quien, turn.numero).final = turn
     }, []),
+    /** Descarta los turnos que no llegaron a terminar (el modelo falló a mitad): si no, `drained` no acabaría. */
+    dropUnfinished: useCallback(() => {
+      const head = queue.current[0]
+      queue.current = queue.current.filter((p) => p.final)
+      if (head && !head.final) {
+        shown.current = 0
+        lastShown.current = -1
+        setDraft(null)
+      }
+    }, []),
     /** ¿Hay texto recibido pendiente de mostrar? */
     busy: () => queue.current.length > 0,
     /** Resuelve cuando todo lo recibido se ha terminado de escribir en pantalla. */

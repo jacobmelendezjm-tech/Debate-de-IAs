@@ -197,3 +197,23 @@ export type DebateEvent =
   | { tipo: "turno"; turno: DebateTurn }
   | { tipo: "fin"; resultado: DebateResponse }
   | { tipo: "error"; error: DebateError }
+
+/**
+ * Un turno tal como lo devuelven POST /api/openai y POST /api/mistral: el modelo genera
+ * `texto` y `expresion`; el servidor valida la expresión y añade quién es, el modelo y la personalidad.
+ */
+export type ServerTurn = {
+  quien: Debater
+  modelo: string
+  personalidad: string
+  texto: string
+  expresion: Expression
+}
+
+/** Eventos NDJSON de POST /api/openai y POST /api/mistral (uno por línea). */
+export type ReplyEvent =
+  /** Un trozo del texto según llega del modelo. */
+  | { tipo: "fragmento"; texto: string }
+  /** El turno terminado y validado. */
+  | { tipo: "turno"; turno: ServerTurn }
+  | { tipo: "error"; error: DebateError }

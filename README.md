@@ -4,7 +4,7 @@ Escribes una pregunta y eliges una personalidad para cada participante. **OpenAI
 
 Cada participante tiene un avatar animado con [BoopFace](https://boopface.com). En cada turno, el modelo elige con qué expresión responde (una de las 28 del catálogo) y su avatar la reproduce.
 
-Todo el debate lo coordina el servidor desde un único endpoint: `POST /api/debate`.
+La web sigue el esquema del prompt «Ollama con la app de Vercel»: cada respuesta llega con `streamReply(provider, messages, signal)` ([`lib/stream-reply.ts`](lib/stream-reply.ts)). OpenAI y Mistral pasan por las rutas del servidor `/api/openai` y `/api/mistral`, porque sus API keys no pueden ir al navegador. DeepSeek se llama **desde el navegador** al Ollama de tu ordenador. Además, `POST /api/debate` hace el debate completo en una sola petición (para probarlo con curl).
 
 **Producción:** https://debate-ia-pi.vercel.app
 
@@ -99,7 +99,7 @@ Los errores incluyen `turnos_completados` con lo que se generó antes del fallo.
 ## Cómo funciona
 
 1. **Validación** (`lib/debate.ts` → `validateConfig`). Se comprueban la pregunta y los dos perfiles. Si algo falla, se responde 400 antes de llamar a los modelos.
-2. **Comprobación previa de Ollama** (`GET /api/tags`). Si la moderadora no está disponible, el servidor falla al instante y no gasta saldo en OpenAI ni en Mistral.
+2. **Comprobación previa de Ollama** (`GET /api/tags`, solo en `POST /api/debate` con `moderacion: "servidor"`). Si la moderadora no está disponible, el servidor falla al instante y no gasta saldo en OpenAI ni en Mistral.
 3. **Debate.** Hay 3 rondas y en cada una habla primero OpenAI y después Mistral (6 turnos). Cada llamada lleva:
    - un mensaje `system` con:
      - las reglas comunes;
@@ -116,10 +116,10 @@ Los errores incluyen `turnos_completados` con lo que se generó antes del fallo.
 
 - **Tres avatares BoopFace** con un estilo común (robot de tinta con pelo de anime) y una identidad propia: OpenAI en azul, Mistral en naranja y DeepSeek en dorado. Cada uno muestra su nombre debajo; el de DeepSeek lleva la etiqueta **Moderadora**.
 - **El modelo decide la expresión.** La personalidad la elige el usuario y decide cómo argumenta cada participante. La expresión la elige el modelo en cada turno, según lo que responde.
-  - Los prompts ([`lib/debate.ts`](lib/debate.ts) y [`lib/moderation.ts`](lib/moderation.ts)) piden un JSON `{ "texto", "expresion" }` e incluyen el catálogo de las 28 expresiones con cuándo usar cada una ([`lib/expressions.ts`](lib/expressions.ts)).
+  - Los prompts ([`lib/prompts.ts`](lib/prompts.ts) y [`lib/moderation.ts`](lib/moderation.ts)) piden un JSON `{ "texto", "expresion" }` e incluyen el catálogo de las 28 expresiones con cuándo usar cada una ([`lib/expressions.ts`](lib/expressions.ts)).
   - Cada personalidad añade sus expresiones habituales. Por ejemplo, la escéptica usa `wary` al dudar y `affirm` ante una evidencia convincente.
   - OpenAI usa *structured outputs* con un esquema estricto; Mistral, el modo JSON; DeepSeek, el parámetro `format` de Ollama.
-- **Validación en el servidor** ([`lib/turn-reply.ts`](lib/turn-reply.ts)): si `expresion` falta o no está en el catálogo, se conserva el texto y se usa `idle`. El servidor añade `quien`, `modelo` y `personalidad` a partir de la configuración. Un turno queda así:
+- **Validación en el servidor** ([`lib/turn-reply.ts`](lib/turn-reply.ts), en `/api/openai`, `/api/mistral` y `/api/debate`): si `expresion` falta o no está en el catálogo, se conserva el texto y se usa `idle`. El servidor identifica qué modelo ha generado el turno por la ruta que lo atiende y añade `quien`, `modelo` y `personalidad` (la de la configuración, que reconoce por su system prompt). Un turno queda así:
 
   ```json
   { "numero": 2, "quien": "mistral", "modelo": "mistral-small-latest", "personalidad": "esceptica",
@@ -135,10 +135,7 @@ Los errores incluyen `turnos_completados` con lo que se generó antes del fallo.
   - En el veredicto se lee «🏆 Gana …» con el motivo.
 - **Modo de prueba de las 28 expresiones:** el botón «🎭 Probar las 28 expresiones» o el enlace [`/?prueba=1`](https://debate-ia-pi.vercel.app/?prueba=1) cargan un debate de ejemplo ([`lib/expression-demo.ts`](lib/expression-demo.ts)) con un turno por expresión, repartidos entre los tres avatares. Se reproduce con la misma lógica que un debate real y no llama a ningún modelo.
 - **Turno activo sin animaciones:** el avatar de quien habla muestra una etiqueta de texto («Turno activo», «Escribiendo…», «Modera ahora»). Así, con movimiento reducido, sigue quedando claro quién habla.
-- **DeepSeek desde cualquier ordenador (preparado, sin activar):** si `OLLAMA_URL` apunta a un Ollama accesible desde Vercel, `GET /api/debate` devuelve `moderacion_por_defecto: "servidor"`. En ese caso la web modera en el servidor y cualquier visitante puede hacer un debate real sin tener Ollama.
-  - Sirve Ollama Cloud (`https://ollama.com` con `OLLAMA_API_KEY`), que es de pago para DeepSeek.
-  - También sirve un túnel protegido con token.
-  - Hoy no está activado, así que la web usa el modo navegador (ver [Limitaciones](#limitaciones)).
+- **DeepSeek por el servidor (solo en la API):** `POST /api/debate` con `moderacion: "servidor"` llama a Ollama desde el servidor (`OLLAMA_URL`). En Vercel solo funcionaría con un Ollama accesible desde internet: Ollama Cloud (`https://ollama.com` con `OLLAMA_API_KEY`, de pago para DeepSeek) o un túnel protegido con token. La web no lo usa: siempre llama a Ollama desde el navegador.
 
 ## La tarjeta (0614): personalidades, navegación y diseño
 
@@ -217,28 +214,38 @@ Ejemplo de registro de un debate completo:
 
 ### Por qué falla `fetch("http://localhost:11434")` en el servidor
 
-En Vercel, `/api/debate` se ejecuta en los servidores de Vercel. Para ese código, `localhost` es la propia máquina de Vercel, no tu ordenador, y allí no hay ningún Ollama. Por eso responde 503 `ECONNREFUSED`. El navegador, en cambio, sí se ejecuta en tu ordenador, así que puede llegar a `http://localhost:11434`.
+En Vercel, las rutas `/api` se ejecutan en los servidores de Vercel. Para ese código, `localhost` es la propia máquina de Vercel, no tu ordenador, y allí no hay ningún Ollama: por eso la llamada falla (`ECONNREFUSED`). El navegador, en cambio, sí se ejecuta en tu ordenador, así que puede llegar a `http://localhost:11434`.
 
-### Cómo está resuelto
+### Cómo está resuelto: `streamReply(provider, messages, signal)`
 
-La web usa `moderacion: "navegador"` ([`lib/stream-reply.ts`](lib/stream-reply.ts)):
+[`lib/stream-reply.ts`](lib/stream-reply.ts) exporta `streamReply(provider, messages, signal)`, un *async generator* que devuelve el texto en streaming:
 
-1. El navegador comprueba `GET /api/tags` en tu Ollama. Si no responde, el debate entre OpenAI y Mistral se hace igualmente y solo queda pendiente el veredicto. El aviso explica qué revisar, y «Reintentar solo el veredicto» vuelve a pedir la conclusión sin repetir el debate.
-2. `POST /api/debate`: el servidor valida la petición y hace el debate entre OpenAI y Mistral. Las API keys siguen solo en el servidor.
-3. El navegador llama a `streamReply("ollama", messages, signal)`, que hace `POST /api/chat` a tu Ollama con `stream: true` y lee la respuesta NDJSON (un JSON por línea). La síntesis aparece en streaming y al final se valida.
+| `provider` | A dónde llama | Por qué |
+| --- | --- | --- |
+| `"ollama"` (DeepSeek, la moderadora) | **Desde el navegador** a `http://localhost:11434/api/chat`, con `stream: true`. Añade el system prompt de su persona (la moderadora) y lee la respuesta NDJSON (un JSON por línea). | El navegador está en tu ordenador; el servidor de Vercel, no. |
+| `"openai"` | `POST /api/openai` (servidor) | La API key de OpenAI **no** puede ir al navegador. |
+| `"mistral"` | `POST /api/mistral` (servidor) | Igual: la API key de Mistral se queda en el servidor. |
 
-En `localhost`, el selector "Moderación" empieza en **Servidor**, que es lo que pide la consigna 0613. En Vercel empieza en **Navegador**.
+El componente del debate ([`components/debate/debate-card.tsx`](components/debate/debate-card.tsx)) usa esta función en todo el debate:
+
+1. Seis turnos: `streamReply("openai", …)` y `streamReply("mistral", …)`, alternados. El texto aparece según llega; al terminar, la ruta devuelve el turno validado.
+2. El veredicto: `streamReply("ollama", …)` llama a tu Ollama directamente. Si no puede, el debate entre OpenAI y Mistral ya está hecho y solo queda pendiente el veredicto: el aviso dice qué revisar, y «Reintentar solo el veredicto» vuelve a pedirlo sin repetir el debate.
+
+#### `POST /api/openai` y `POST /api/mistral`
+
+- **Cuerpo:** `{ "messages": [{ "role": "system", … }, { "role": "user", … }] }`. El `system` tiene que ser el de una de las 8 personalidades de la app; si no, responde **400** sin llamar al modelo. Así la ruta no sirve para usar tus claves con cualquier otro texto.
+- **Respuesta:** NDJSON, un evento por línea: `{ "tipo": "fragmento", "texto" }` según escribe el modelo y, al final, `{ "tipo": "turno", "turno": { "quien", "modelo", "personalidad", "texto", "expresion" } }`. El servidor valida `expresion` (si no es del catálogo, `idle`) y añade quién es, el modelo y la personalidad. Si el proveedor falla: `{ "tipo": "error", "error": { "error", "fallo", "tipo" } }`.
 
 Variables opcionales, que se incrustan al compilar:
 
 - `NEXT_PUBLIC_OLLAMA_URL`: por defecto `http://localhost:11434`.
 - `NEXT_PUBLIC_OLLAMA_MODEL`: por defecto `deepseek-r1:8b`. Si quien abre la web no lo tiene pero sí otro DeepSeek (por ejemplo `deepseek-r1:latest` o `deepseek-r1:14b`), se usa ese, preferiblemente uno local antes que uno `:cloud`.
 
-Si `localhost` no responde, se prueba también `127.0.0.1` (y al revés).
+Si `localhost` no responde, se prueba también `127.0.0.1` (y al revés). Si Ollama responde 404 porque no tiene `deepseek-r1:8b`, se busca otro DeepSeek instalado y se repite la petición.
 
 ### Comprobar Ollama antes de debatir
 
-Con la moderación en **Navegador**, el botón **«🔌 Comprobar mi Ollama»** comprueba el Ollama de quien abre la web sin lanzar un debate, así que no gasta en OpenAI ni en Mistral. Dice si DeepSeek podrá dar el veredicto y con qué modelo o, si no, **qué falla exactamente** y cómo arreglarlo:
+El botón **«🔌 Comprobar mi Ollama»** comprueba el Ollama de quien abre la web sin lanzar un debate, así que no gasta en OpenAI ni en Mistral. Dice si DeepSeek podrá dar el veredicto y con qué modelo o, si no, **qué falla exactamente** y cómo arreglarlo:
 
 | Diagnóstico | Qué significa | Qué hacer |
 | --- | --- | --- |
@@ -284,11 +291,11 @@ curl -i -X OPTIONS http://localhost:11434/api/chat \
   - Safari bloquea `http://localhost` desde una página `https`.
   - Brave lo bloquea con los escudos activados.
 - **Quién puede usarla.** Solo quien tenga Ollama abierto **en su propio ordenador**, con `deepseek-r1:8b` descargado y `OLLAMA_ORIGINS` configurado. Un visitante sin Ollama (por ejemplo, un compañero en su portátil) ve igualmente el debate completo entre OpenAI y Mistral. Solo falta el veredicto: aparece un aviso que dice qué falla en ese ordenador, con el botón «Reintentar solo el veredicto», que no repite el debate ni vuelve a gastar en OpenAI y Mistral.
-- **Qué queda visible en el navegador.** Las intervenciones, el prompt de la moderadora, la URL y el modelo de Ollama (están en el bundle y en DevTools). Las API keys de OpenAI y Mistral **no** son visibles: solo se usan en el servidor.
+- **Qué queda visible en el navegador.** Las intervenciones, los prompts de las personalidades y de la moderadora, la URL y el modelo de Ollama (están en el bundle y en DevTools). Las API keys de OpenAI y Mistral **no** son visibles: solo se usan en el servidor.
 - **CORS y Ollama apagado dan el mismo error en el navegador** (un `TypeError` sin detalles). Para distinguirlos, la web repite la petición en modo `no-cors`: la respuesta no se puede leer, pero si llega significa que Ollama está abierto y que lo que falla es `OLLAMA_ORIGINS`. Si tampoco llega, mira el permiso de red local del navegador y, por último, avisa de que Ollama no responde.
 - **Cada ordenador se configura aparte.** Que Ollama funcione con otra app (por ejemplo, la de otro alumno) no significa que acepte esta: `OLLAMA_ORIGINS` tiene que incluir **esta** dirección.
 - **Ollama Cloud no sirve gratis.** Lo comprobamos el 2026-12-03: los modelos de DeepSeek en la nube (`deepseek-v4.1-flash:cloud` y `deepseek-v4-pro:cloud`) piden créditos de pago con el plan gratuito, y los anteriores (`deepseek-v3.1`, `deepseek-v3.2`, `deepseek-v4-flash`) están retirados. El servidor ya admite `OLLAMA_API_KEY`: con una cuenta de pago bastaría con configurar `OLLAMA_URL=https://ollama.com`, `OLLAMA_API_KEY` y `OLLAMA_MODEL`.
-- **Alternativa si la app pública debe usar siempre tu Ollama.** Usa `moderacion: "servidor"` y expón Ollama con un túnel (ver abajo), o instálalo en un servidor propio (un VPS con GPU), protegido con autenticación (por ejemplo, Cloudflare Access o un proxy con token). Así cualquier visitante usa tu modelo, pero también consume tus recursos.
+- **Alternativa si la app pública debe usar siempre tu Ollama.** Que sea el **servidor** quien llame a Ollama, con Ollama accesible desde internet: un túnel (ver abajo) o un servidor propio (un VPS con GPU), siempre protegido con autenticación (por ejemplo, Cloudflare Access o un proxy con token). La API ya lo admite (`POST /api/debate` con `moderacion: "servidor"` y `OLLAMA_URL`). Así cualquier visitante usa tu modelo sin instalar nada, pero también consume tus recursos.
 
 ## Despliegue en Vercel
 
@@ -306,13 +313,13 @@ El proyecto de Vercel (`debate-ia`) **no está conectado a GitHub**: subir cambi
    ```
 
    Después vuelve a desplegar. Mientras el túnel esté abierto, cualquiera que conozca la URL puede usar tu Ollama, así que ciérralo al terminar. Si el túnel o Ollama no están en marcha, el endpoint responde 503 con `fallo: "ollama"`.
-3. `app/api/debate/route.ts` exporta `maxDuration = 300` porque el debate dura unos 35–45 s.
+3. `app/api/debate/route.ts` exporta `maxDuration = 300` porque el debate completo dura unos 35–45 s. `app/api/openai` y `app/api/mistral` exportan `maxDuration = 60`: cada una hace un solo turno.
 
 ## Personalizar
 
 - **Personalidades:** `PROFILES` en [`lib/profiles.ts`](lib/profiles.ts).
 - **Número de rondas:** `ROUNDS` en el mismo archivo.
-- **Prompts del debate:** [`lib/debate.ts`](lib/debate.ts).
+- **Prompts del debate:** [`lib/prompts.ts`](lib/prompts.ts).
 - **Prompt, esquema y opciones de la moderadora** (incluido el criterio del ganador): [`lib/moderation.ts`](lib/moderation.ts).
 - **Catálogo de expresiones y cuándo usar cada una:** [`lib/expressions.ts`](lib/expressions.ts). Las expresiones habituales de cada personalidad están en el campo `expresiones` de `PROFILES`.
 - **Debate de ejemplo del modo de prueba:** [`lib/expression-demo.ts`](lib/expression-demo.ts).
